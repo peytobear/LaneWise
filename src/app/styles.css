@@ -235,8 +235,8 @@ input.switch:focus-visible, .seg input:focus-visible + span, .menu-item:focus-vi
 #screen-search { overflow-x: hidden; padding-bottom: 50vh; }
 .road-scene { position: fixed; left: 0; right: 0; bottom: 0; height: 58vh; pointer-events: none; z-index: 0;
   opacity: 0; transition: opacity 1.2s ease, transform .45s var(--ease-out);
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, rgba(0,0,0,.55) 22%, #000 48%);
-          mask-image: linear-gradient(180deg, transparent 0, rgba(0,0,0,.55) 22%, #000 48%); }
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, rgba(0,0,0,.86) 14%, #000 22%);
+          mask-image: linear-gradient(180deg, transparent 0, rgba(0,0,0,.86) 14%, #000 22%); }
 .road-scene.ready { opacity: 1; }
 .road-scene canvas { display: block; width: 100% !important; height: 100% !important; }
 #screen-search.searching .road-scene { opacity: 0; transform: translateY(30px); }

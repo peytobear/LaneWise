@@ -1,4 +1,4 @@
-// Main page backdrop: a drone flying over, under and around a 3D highway interchange.
+// Main page backdrop: a drone flying along a freeway facing downtown Los Angeles.
 //
 // Everything is generated in code (no downloaded models or textures):
 //  - Noise displacement: rolling terrain from fractal value noise, flattened along the roads;
@@ -31,7 +31,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { skyColors, sunPosition } from './sun';
 
-const HALF = 420; // the highway runs from z = -HALF to +HALF
+const HALF = 420;
+const NORTH = -780, LENGTH = HALF - NORTH, MID = (HALF + NORTH) / 2;
 const DECK = 7; // overpass deck height
 const LOOP_SECONDS = 60; // one full drone loop
 
@@ -148,8 +149,8 @@ function canopyGeometry(seed: number) {
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const n = fbm(v.x * 0.6 + seed * 13.1, v.y * 0.6 + v.z * 0.45 + seed * 7.7, 3);
-    v.multiplyScalar(0.72 + n * 0.62);
-    v.y *= 1.25;
+    v.multiplyScalar(0.54 + n * 0.91);
+    v.y *= 0.83;
     p.setXYZ(i, v.x, v.y, v.z);
   }
   g.computeVertexNormals();
@@ -170,7 +171,13 @@ function asphaltTextures(night: boolean) {
   const color = canvasTex(256, 256, (x) => {
     x.fillStyle = `rgb(${base},${base + 2},${base + 6})`; x.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 9000; i++) { const v = base + (rand() - 0.5) * 46; x.fillStyle = `rgb(${v},${v},${v + 3})`; x.fillRect(rand() * 256, rand() * 256, 1 + rand() * 1.5, 1 + rand() * 1.5); }
-    for (let i = 0; i < 5; i++) { x.fillStyle = 'rgba(20,22,26,.08)'; x.fillRect(rand() * 256, 0, 10 + rand() * 30, 256); }
+    for (const lane of [-11.2,-7.4,-3.6,3.6,7.4,11.2]) for (const wheel of [-0.8,0.8]) {
+      const center = 128 + (lane + wheel)*8;
+      const wear = x.createLinearGradient(center-6,0,center+6,0);
+      wear.addColorStop(0,'#10121500'); wear.addColorStop(0.5,'#10121544'); wear.addColorStop(1,'#10121500');
+      x.fillStyle = wear; x.fillRect(center-6,0,12,256);
+    }
+    x.fillStyle = '#15171955'; x.fillRect(0,0,256,1);
   });
   const rough = canvasTex(256, 256, (x) => {
     x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, 256, 256);
@@ -184,9 +191,9 @@ function windowTextures(night: boolean) {
     const rand = rng(23);
     x.fillStyle = lit ? '#000' : '#cfd3d8'; x.fillRect(0, 0, 256, 512);
     for (let r = 0; r < 24; r++) for (let c = 0; c < 8; c++) {
-      const on = rand() < 0.38, warm = rand() < 0.5;
-      x.fillStyle = lit ? (on ? (warm ? '#ffd690' : '#fff0c8') : '#000') : '#5c6b7c';
-      x.fillRect(8 + c * 31, 8 + r * 21, 22, 13);
+      const on = rand() < 0.26, warm = rand() < 0.5;
+      x.fillStyle = lit ? (on ? (warm ? '#ffc381' : '#bbdeff') : '#000') : ['#6e8499', '#879aab', '#5c7083', '#99a9b7'][Math.floor(rand()*4)]!;
+      x.fillRect(2 + c * 32, 3 + r * 21, 29, 16);
     }
   };
   return { map: canvasTex(256, 512, draw(false)), emissive: night ? canvasTex(256, 512, draw(true)) : null };
@@ -281,7 +288,7 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
   const fogColor = new Color(sky.horizon).lerp(new Color(sky.sky), 0.35);
   if (night) fogColor.lerp(new Color('#121a2b'), 0.55); // dark haze: bloom makes anything brighter glow grey
   scene.background = fogColor;
-  scene.fog = new Fog(fogColor, 240, 900);
+  scene.fog = new Fog(fogColor, 100, night ? 1980 : 2130);
 
   // Sky dome (also the source of reflections), with a sun disc
   const skyDome = () => {
@@ -346,13 +353,14 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
     const n = fbm(x * 0.0042 + 17, z * 0.0042 - 9);
     const ridges = 1 - Math.abs(fbm(x * 0.009, z * 0.009, 4) * 2 - 1);
     const h = Math.max(-1.5, (n - 0.42) * 70 + ridges * 9);
-    return h * smooth(4, 70, roadDist(x, z)) - 0.06;
+    const foothills = smooth(970, 1340, -z) * (65 + h * 5);
+    return foothills + h * smooth(490, 710, Math.abs(x)) - 0.06;
   };
   {
-    const SIZE = 2200, SEG = 220;
+    const SIZE = 3200, SEG = 210;
     const g = new PlaneGeometry(SIZE, SIZE, SEG, SEG).rotateX(-Math.PI / 2);
     const p = g.getAttribute('position'), cols: number[] = [];
-    const grass = new Color(night ? '#33452f' : dusk ? '#6d7f4b' : '#6f8c4a'), dry = new Color(night ? '#3e4433' : '#a39d68'), rock = new Color(night ? '#4a4a48' : '#8b857a');
+    const grass = new Color(night ? '#33452f' : dusk ? '#82735e' : '#807864'), dry = new Color(night ? '#3e4433' : '#998f7b'), rock = new Color(night ? '#4a4a48' : '#8b857a');
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i), y = height(x, z);
       p.setY(i, y);
@@ -368,20 +376,40 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
 
   // ---- highway
   const add = <T extends Mesh | InstancedMesh>(m: T, cast = true, receive = true) => { m.castShadow = cast; m.receiveShadow = receive; scene.add(m); return m; };
-  add(new Mesh(new BoxGeometry(32, 0.1, HALF * 2), asphalt(3, 80)), false);
-  add(new Mesh(new BoxGeometry(0.7, 1.1, HALF * 2), concrete)).position.y = 0.55; // median barrier
-  for (const x of [-14.1, 14.1]) add(new Mesh(new BoxGeometry(0.22, 0.02, HALF * 2), paint), false).position.set(x, 0.07, 0);
-  for (const x of [-1.6, 1.6]) add(new Mesh(new BoxGeometry(0.22, 0.02, HALF * 2), yellow), false).position.set(x, 0.07, 0);
-  for (const x of [-16.2, 16.2]) add(new Mesh(new BoxGeometry(0.3, 0.8, HALF * 2), steel)).position.set(x, 0.55, 0); // guard rails
+  add(new Mesh(new BoxGeometry(32, 0.1, LENGTH), asphalt(1, 100)), false).position.z = MID;
+  add(new Mesh(new BoxGeometry(0.7, 1.1, LENGTH), concrete)).position.set(0,0.55,MID); // median barrier
+  for (const x of [-13.3, 13.3]) add(new Mesh(new BoxGeometry(0.22, 0.02, LENGTH), paint), false).position.set(x, 0.07, MID);
+  for (const x of [-1.6, 1.6]) add(new Mesh(new BoxGeometry(0.22, 0.02, LENGTH), yellow), false).position.set(x, 0.07, MID);
+  for (const x of [-16.2, 16.2]) {
+    for (const [start,end] of [[NORTH,-105],[-55,55],[105,HALF]] as const) {
+      add(new Mesh(new BoxGeometry(0.34, 1.05, end-start), concrete)).position.set(x, 0.52, (start+end)/2);
+    }
+  }
   const m4 = new Matrix4(), DASH = 12;
-  const dashes = new InstancedMesh(new BoxGeometry(0.18, 0.02, 3.2), paint, 300); let di = 0;
-  for (const x of [-9.3, -5.5, 5.5, 9.3]) for (let z = -HALF; z < HALF; z += DASH) dashes.setMatrixAt(di++, m4.makeTranslation(x, 0.07, z));
+  const dashes = new InstancedMesh(new BoxGeometry(0.18, 0.02, 3.2), paint, 400); let di = 0;
+  for (const x of [-9.3, -5.5, 5.5, 9.3]) for (let z = NORTH; z < HALF; z += DASH) dashes.setMatrixAt(di++, m4.makeTranslation(x, 0.07, z));
   dashes.count = di; add(dashes, false);
+
+  // Frontage streets, sidewalks and a distant crossing hide the freeway terminus.
+  const street = new MeshStandardMaterial({ color: '#484849', roughness: 0.95 });
+  for (const side of [-1,1]) {
+    add(new Mesh(new BoxGeometry(9,0.1,1100),street),false).position.set(29*side,0,-220);
+    for (const x of [24,34]) add(new Mesh(new BoxGeometry(1,0.2,1100),concrete),false).position.set(x*side,0,-220);
+    add(new Mesh(new BoxGeometry(0.12,0.01,1100),yellow),false).position.set(29*side,0.06,-220);
+  }
+  for (const z of [-405,-660]) {
+    add(new Mesh(new BoxGeometry(74,1.8,12),concrete)).position.set(0,6.5,z);
+    for (const x of [-18,18]) add(new Mesh(new BoxGeometry(2,6,10),concrete)).position.set(x,3,z);
+  }
 
   // ---- overpass
   add(new Mesh(new BoxGeometry(HALF * 2, 1.2, 16), concrete)).position.set(0, DECK - 0.6, 0);
   add(new Mesh(new BoxGeometry(HALF * 2, 0.05, 14.6), asphalt(80, 1.5)), false).position.set(0, DECK + 0.02, 0);
-  for (const z of [-7.6, 7.6]) add(new Mesh(new BoxGeometry(HALF * 2, 0.9, 0.35), concrete)).position.set(0, DECK + 0.45, z);
+  for (const z of [-7.6, 7.6]) {
+    for (const [start,end] of [[-HALF,-76],[-48,48],[76,HALF]] as const) {
+      add(new Mesh(new BoxGeometry(end-start, 0.9, 0.35), concrete)).position.set((start+end)/2, DECK + 0.45, z);
+    }
+  }
   add(new Mesh(new BoxGeometry(HALF * 2, 0.02, 0.2), yellow), false).position.set(0, DECK + 0.06, 0);
   const opDashes = new InstancedMesh(new BoxGeometry(3.2, 0.02, 0.16), paint, 160); let oi = 0;
   for (const z of [-3.6, 3.6]) for (let x = -HALF; x < HALF; x += DASH) opDashes.setMatrixAt(oi++, m4.makeTranslation(x, DECK + 0.06, z));
@@ -407,16 +435,17 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
       add(s);
     }
   };
-  gantry(-140, 1, [[['Exit 14', 'Downtown'], 'upright', 11.2], [['North', 'Lakeview'], 'up', 4.6]]);
-  gantry(160, -1, [[['Exit 15', 'Airport'], 'upright', -11.2], [['South', 'Harbor'], 'up', -4.6]]);
+  gantry(-234, 1, [[['6th St', 'Wilshire'], 'upright', 11.2], [['110 NORTH', 'Pasadena'], 'up', 4.6]]);
+  gantry(107, 1, [[['9th St', 'Downtown'], 'upright', 11.2], [['110 NORTH', 'Pasadena'], 'up', 4.6]]);
+  gantry(340, -1, [[['Exit 15', 'Airport'], 'upright', -11.2], [['South', 'Harbor'], 'up', -4.6]]);
 
   // ---- streetlights: emissive heads, and volumetric cones when it's dark
-  const lightZ: number[] = []; for (let z = -HALF + 25; z < HALF; z += 50) if (Math.abs(z) > 14) lightZ.push(z);
-  const poles = new InstancedMesh(new CylinderGeometry(0.14, 0.2, 10, 8), steel, lightZ.length);
-  const arms = new InstancedMesh(new BoxGeometry(7, 0.18, 0.18), steel, lightZ.length);
-  const lampMat = new MeshStandardMaterial({ color: '#222', emissive: new Color('#ffd9a0'), emissiveIntensity: lampsOn ? 9 : 0.2 });
+  const lightZ: number[] = []; for (let z = NORTH + 25; z < HALF; z += 50) if (Math.abs(z) > 14) lightZ.push(z);
+  const poles = new InstancedMesh(new CylinderGeometry(0.08, 0.13, 10, 8), steel, lightZ.length);
+  const arms = new InstancedMesh(new BoxGeometry(7, 0.10, 0.10), steel, lightZ.length);
+  const lampMat = new MeshStandardMaterial({ color: '#222', emissive: new Color('#ffd9a0'), emissiveIntensity: lampsOn ? 4 : 0.2 });
   const lamps = new InstancedMesh(new BoxGeometry(1.1, 0.22, 0.5), lampMat, lightZ.length * 2);
-  const cones = lampsOn ? new InstancedMesh(new ConeGeometry(5.5, 9.7, 28, 1, true), beamMaterial('#ffcf8a', night ? 0.34 : 0.16), lightZ.length * 2) : null;
+  const cones = lampsOn ? new InstancedMesh(new ConeGeometry(5.5, 9.7, 28, 1, true), beamMaterial('#ffcf8a', night ? 0.11 : 0.07), lightZ.length * 2) : null;
   lightZ.forEach((z, i) => {
     poles.setMatrixAt(i, m4.makeTranslation(0, 5, z)); arms.setMatrixAt(i, m4.makeTranslation(0, 9.9, z));
     for (const [k, x] of [[0, -3.3], [1, 3.3]] as const) {
@@ -430,48 +459,136 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
   // ---- trees (noise-displaced canopies) and buildings (generated facades)
   const rand = rng(7);
   const canopyGeos = [canopyGeometry(1), canopyGeometry(2), canopyGeometry(3)];
-  const canopyMat = new MeshStandardMaterial({ color: night ? '#1f3a26' : '#3d6b35', roughness: 0.9, flatShading: true });
+  const canopyMat = new MeshStandardMaterial({ color: night ? '#1f3a26' : '#46522c', roughness: 0.9 });
   const trunkMat = new MeshStandardMaterial({ color: '#4a3626', roughness: 1 });
   const treeSets: Matrix4[][] = [[], [], []], trunkM: Matrix4[] = [];
   let tries = 0;
-  while (trunkM.length < 520 && tries++ < 20000) {
-    const x = (rand() - 0.5) * 1000, z = (rand() - 0.5) * 1000;
-    if (roadDist(x, z) < 8) continue;
+  while (trunkM.length < 220 && tries++ < 2500) {
+    const x = (rand() < 0.5 ? -1 : 1) * (19 + rand()*5), z = (rand() - 0.5) * 1000;
+    if (roadDist(x, z) < 2) continue;
     if (fbm(x * 0.006 + 3, z * 0.006) < 0.46) continue; // trees grow in clumps
-    const y = height(x, z), s = 0.7 + rand() * 0.8;
+    const y = height(x, z), s = 0.48 + rand() * 0.61;
     trunkM.push(new Matrix4().compose(new Vector3(x, y + 1.6 * s, z), new Quaternion(), new Vector3(s, s, s)));
     treeSets[trunkM.length % 3]!.push(new Matrix4().compose(new Vector3(x, y + 4.6 * s, z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), rand() * 6.28), new Vector3(s, s, s)));
   }
   const trunks = new InstancedMesh(new CylinderGeometry(0.22, 0.32, 3.2, 6), trunkMat, trunkM.length);
   trunkM.forEach((m, i) => trunks.setMatrixAt(i, m)); add(trunks);
   treeSets.forEach((set, k) => { const t = new InstancedMesh(canopyGeos[k]!, canopyMat, set.length); set.forEach((m, i) => t.setMatrixAt(i, m)); add(t); });
-  const win = windowTextures(night);
-  const bldMat = new MeshStandardMaterial({ map: win.map, roughness: 0.55, metalness: 0.25, ...(win.emissive ? { emissiveMap: win.emissive, emissive: new Color('#ffffff'), emissiveIntensity: 1.6 } : {}) });
-  const bldM: { m: Matrix4; c: Color }[] = [];
-  const tints = ['#ffffff', '#e8e2d6', '#d7dde6', '#c9ced6', '#efe9df'];
-  tries = 0;
-  while (bldM.length < 80 && tries++ < 5000) {
-    const x = (rand() - 0.5) * 1100, z = (rand() - 0.5) * 1100;
-    if (Math.abs(x) < 120 || roadDist(x, z) < 30) continue;
-    const w = 16 + rand() * 22, d = 16 + rand() * 22, h = 12 + rand() * rand() * 90, y = height(x, z);
-    bldM.push({ m: new Matrix4().compose(new Vector3(x, y + h / 2 - 1, z), new Quaternion(), new Vector3(w, h, d)), c: new Color(tints[bldM.length % tints.length]) });
+  // Downtown massing, compressed to fit the freeway vista. Batch by surface so
+  // the number of draw calls stays independent of the number of city blocks.
+  const cityRand = rng(719);
+  const glass: BufferGeometry[] = [], masonry: BufferGeometry[] = [], trim: BufferGeometry[] = [];
+  const neon: BufferGeometry[] = [];
+  function piece(batch: BufferGeometry[], g: BufferGeometry, tint: string, x: number, y: number, z: number) {
+    g.translate(x, y, z);
+    const c = new Color(tint), colors = [];
+    for (let i = 0; i < g.attributes.position!.count; i++) colors.push(c.r, c.g, c.b);
+    g.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    batch.push(g);
   }
-  const blds = new InstancedMesh(new BoxGeometry(1, 1, 1), bldMat, bldM.length);
-  bldM.forEach(({ m, c }, i) => { blds.setMatrixAt(i, m); blds.setColorAt(i, c); }); add(blds);
+  function block(x: number, z: number, w: number, d: number, h: number, tint: string, base = -1, round = false) {
+    const g = round ? new CylinderGeometry(w / 2, w / 2, h, 32).scale(1, 1, d / w) : new BoxGeometry(w, h, d);
+    const uv = g.attributes.uv!;
+    const offset = cityRand();
+    for (let i = 0; i < uv.count; i++) {
+      const width = round ? w * Math.PI : i < 8 ? d : w;
+      uv.setXY(i, uv.getX(i) * width / 20 + offset, uv.getY(i) * h / 82);
+    }
+    piece(h > 36 || round ? glass : masonry, g, tint, x, base + h / 2, z);
+    const roof = round ? new CylinderGeometry(w / 2, w / 2, 0.9, 32).scale(1, 1, d / w) : new BoxGeometry(w, 0.9, d);
+    piece(trim, roof, '#99958f', x, base + h, z);
+  }
+  const colors = ['#abc9da', '#728fa7', '#e0d6c9', '#849ca9', '#c69d84', '#d6dbe2'];
+  for (const side of [-1, 1]) {
+    for (let row = 0; row < 24; row++) for (let col = 0; col < 9; col++) {
+      const x = side * (54 + col * 52), z = 218 - row * 54;
+      if (Math.abs(z) < 20 || (Math.abs(z) < 95 && col < 1)) continue;
+      if (z < -625 && z > -900 && Math.abs(x) < 192) continue;
+      const core = Math.max(0, 1 - Math.hypot(x, z + 810) / 490);
+      const h = 6 + cityRand() * 16 + core * (26 + 142 * cityRand() ** 2);
+      const w = 23 + cityRand() * 19, d = 20 + cityRand() * 23;
+      block(x, z, w, d, h, colors[Math.floor(cityRand() * colors.length)]!);
+      piece(trim, new BoxGeometry(w * 0.35, 3, d * 0.35), '#878789', x + 3, h, z);
+    }
+  }
+  // Bunker Hill and Financial District silhouettes.
+  for (const [x,z,w,h,tint] of [
+    [-170,-810,44,137,'#e5d0ba'],[-124,-842,41,164,'#8193a2'],[-53,-862,52,123,'#b49782'],
+    [8,-848,37,151,'#8197a6'],[115,-842,45,173,'#b5bccc'],[165,-802,46,145,'#ceaf94'],
+    [-143,-685,35,92,'#7495a6'],[-34,-704,33,81,'#ddd4c3'],[100,-681,39,102,'#8bafc3'],
+    [157,-700,39,76,'#d4d0c9']
+  ] as const) block(x,z,w,w,h,tint);
+  // A second layer of offices closes the view beyond the freeway.
+  block(-9,-937,51,42,94,'#7f909f');
+  block(66,-951,48,48,163,'#c0b4a6');
+  block(-145,-966,52,43,183,'#96a4ba');
+  for (let i = -3; i <= 3; i++) {
+    piece(trim,new BoxGeometry(0.95,164,1.1),'#d5d4cc',-124+i*6.4,81,-821.4);
+    piece(trim,new BoxGeometry(0.8,173,1.1),'#909aa3',115+i*7,85.5,-819.4);
+  }
+  // Library Tower's cascading shoulders and illuminated crown.
+  for (const [base,w,h] of [[0,55,116],[116,48,39],[155,41,23],[178,34,16],[194,26,10]] as const) {
+    block(59,-785,w,w,h,'#ede5da',base,true);
+    if (base < 178) block(59,-785,w * 0.76,w * 0.76,h,'#e7dbcd',base);
+  }
+  for (const y of [195,200,204]) piece(neon,new CylinderGeometry(13.5,13.5,1.3,32),'#ffc78b',59,y,-785);
+  // Wilshire Grand's elliptical curtain wall, sail and needle.
+  block(-82,-739,49,32,174,'#729dbb',0,true);
+  for (let i = 0; i < 12; i++) {
+    const w = 46 * Math.sqrt(1 - (i / 12) ** 2);
+    piece(trim,new CylinderGeometry(w/2,w/2,2,24).scale(1,1,0.6),'#7295ae',-82 - i*0.78,175+i*2,-739);
+    piece(neon,new BoxGeometry(1.4,2.2,1.4),'#83dfff',-82-i*0.78+w/2,175+i*2,-739);
+  }
+  piece(trim,new CylinderGeometry(0.32,1,42,8),'#d9e2ef',-95,207,-739);
+  piece(neon,new SphereGeometry(1,6,4),'#ff3731',-95,228,-739);
+  const win = windowTextures(lampsOn);
+  for (const batch of [glass,masonry]) {
+    const tower = batch === glass;
+    add(new Mesh(mergeGeometries(batch), new MeshStandardMaterial({
+      vertexColors: true, map: win.map, roughness: tower ? 0.29 : 0.8, metalness: tower ? 0.48 : 0.08,
+      ...(win.emissive ? { emissiveMap: win.emissive, emissive: '#fff', emissiveIntensity: tower ? 0.68 : 0.23 } : {}),
+    })), !tower);
+  }
+  add(new Mesh(mergeGeometries(trim), new MeshStandardMaterial({ vertexColors: true })));
+  add(new Mesh(mergeGeometries(neon), new MeshBasicMaterial({ vertexColors: true, color: new Color().setScalar(lampsOn ? 5 : 1) })),false,false);
+
+  // Mexican fan palms along the embankments. Each drooping frond is a
+  // tapered strip with a raised midrib, rotated around the growing tip.
+  const leaves: number[] = [], stems: BufferGeometry[] = [];
+  for (const side of [-1,1]) for (let z = -490; z < 206; z += 12 + cityRand()*19) {
+    if (Math.abs(z) < 108) continue;
+    const x = side * (20 + cityRand()*6), h = 10 + cityRand()*13;
+    piece(stems,new CylinderGeometry(0.16,0.34,h+1,7),'#79614c',x,h/2-0.5,z);
+    for (let j = 0; j < 23; j++) {
+      const a = j*2.4, r = 2 + cityRand()*1.9, lift = 2.8 - j*0.22;
+      const point = (t: number, edge: number) => [
+        x + Math.cos(a)*r*t - Math.sin(a)*edge,
+        h + lift*t + 4*t*(1-t) - Math.abs(edge)*0.55,
+        z + Math.sin(a)*r*t + Math.cos(a)*edge,
+      ];
+      for (const e of [-0.54,0.54]) leaves.push(...point(0,0),...point(0.52,e),...point(0.52,0),...point(0.52,0),...point(0.52,e),...point(1,0));
+    }
+  }
+  const fans = new BufferGeometry();
+  fans.setAttribute('position',new Float32BufferAttribute(leaves,3));
+  fans.computeVertexNormals();
+  add(new Mesh(fans,new MeshStandardMaterial({ color:'#555f2a',side:DoubleSide })));
+  add(new Mesh(mergeGeometries(stems),new MeshStandardMaterial({vertexColors:true})));
+
 
   // ---- cars
   type Motion = { kind: 'hw'; x: number; z: number; dir: 1 | -1; v: number } | { kind: 'op'; x: number; z: number; dir: 1 | -1; v: number } | { kind: 'ramp'; c: number; t: number; v: number; up: boolean };
-  type Car = Motion & { style: number; slot: number; spin: number };
+  type Car = Motion & { style: number; spin: number };
   const cars: Car[] = [];
   const totalWeight = STYLES.reduce((s, x) => s + x.weight, 0);
   const pickStyle = () => { let r = rand() * totalWeight; for (let i = 0; i < STYLES.length; i++) { r -= STYLES[i]!.weight; if (r <= 0) return i; } return 0; };
   const counts = STYLES.map(() => 0);
-  const newCar = (c: Motion) => { const style = pickStyle(); cars.push({ ...c, style, slot: counts[style]!++, spin: 0 }); };
+  const newCar = (c: Motion) => { const style = pickStyle(); cars.push({ ...c, style, spin: 0 }); counts[style]!++; };
   for (const [x, dir, v] of [[-3.6, 1, 30], [-7.4, 1, 26], [-11.2, 1, 22], [3.6, -1, 31], [7.4, -1, 27], [11.2, -1, 23]] as [number, 1 | -1, number][])
-    for (let i = 0; i < 8; i++) newCar({ kind: 'hw', x, z: -HALF + (i + rand() * 0.6) * (HALF * 2 / 8), dir, v: v * (0.92 + rand() * 0.16) });
+    for (let i = 0; i < 45; i++) newCar({ kind: 'hw', x, z: NORTH + (i + rand() * 0.65) * (LENGTH / 45), dir, v: v * 0.74 });
   for (const [z, dir, v] of [[-5.4, -1, 18], [-1.9, -1, 15], [1.9, 1, 16], [5.4, 1, 19]] as [number, 1 | -1, number][])
-    for (let i = 0; i < 5; i++) newCar({ kind: 'op', x: -HALF + (i + rand()) * (HALF * 2 / 5), z, dir, v });
-  ramps.forEach((_, c) => { for (let i = 0; i < 2; i++) newCar({ kind: 'ramp', c, t: i / 2 + rand() * 0.2, v: 0.07, up: c % 2 === 0 }); });
+    for (let i = 0; i < 12; i++) newCar({ kind: 'op', x: -HALF + (i + rand()*0.8) * (HALF * 2 / 12), z, dir, v });
+  ramps.forEach((_, c) => { for (let i = 0; i < 2; i++) newCar({ kind: 'ramp', c, t: i / 2 + rand() * 0.2, v: 0.07, up: c === 0 || c === 3 }); });
 
   // Paint colours of cars on the road today: lots of white, black, grey and silver.
   const PAINT = ['#f4f4f2', '#f4f4f2', '#0e0f11', '#0e0f11', '#5a5f66', '#5a5f66', '#a9adb3', '#a9adb3', '#1d3557', '#7d1416', '#2e4636', '#c8c0b0', '#355d7a'];
@@ -484,14 +601,28 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
     for (const m of [body, glass, roof]) add(m);
     return { body, glass, roof };
   });
-  cars.forEach((c, i) => { const col = new Color(PAINT[(i * 5 + c.style) % PAINT.length]); styleMeshes[c.style]!.body.setColorAt(c.slot, col); styleMeshes[c.style]!.roof.setColorAt(c.slot, col); });
+  const paints = cars.map((c,i) => new Color(PAINT[(i*5+c.style) % PAINT.length]));
+  // Beyond the foreground, silhouettes replace detailed wheels and paint.
+  const distant = add(new InstancedMesh(mergeGeometries([
+    new BoxGeometry(1.88,0.85,4.6).translate(0,0.63,0),
+    new BoxGeometry(1.64,0.52,2.65).translate(0,1.29,-0.22),
+  ]), new MeshStandardMaterial({roughness:0.47}), cars.length),false);
+  distant.frustumCulled = false;
   const N = cars.length;
+  const contact = canvasTex(64,64,ctx => {
+    const fade = ctx.createRadialGradient(32,32,10,32,32,32);
+    fade.addColorStop(0,'#000d'); fade.addColorStop(1,'#0000');
+    ctx.fillStyle = fade; ctx.fillRect(0,0,64,64);
+  });
+  const shadows = add(new InstancedMesh(new PlaneGeometry(3.6,7.6).rotateX(-Math.PI/2).translate(0,0.035,0),
+    new MeshBasicMaterial({map:contact,transparent:true,depthWrite:false}),N),false,false);
+  shadows.frustumCulled = false;
   const tires = add(new InstancedMesh(new CylinderGeometry(1, 1, 0.26, 22).rotateZ(Math.PI / 2), new MeshStandardMaterial({ color: '#141414', roughness: 0.92 }), N * 4));
   const rims = add(new InstancedMesh(rimGeometry(), new MeshStandardMaterial({ color: '#c8ccd2', metalness: 1, roughness: 0.28 }), N * 4), false);
-  const headMat = new MeshStandardMaterial({ color: '#111', emissive: new Color('#f4f8ff'), emissiveIntensity: lampsOn ? 14 : 4 });
+  const headMat = new MeshStandardMaterial({ color: '#111', emissive: new Color('#f4f8ff'), emissiveIntensity: lampsOn ? 6 : 1.7 });
   const tailMat = new MeshStandardMaterial({ color: '#200', emissive: new Color('#ff1a26'), emissiveIntensity: lampsOn ? 7 : 2.5 });
-  const heads = add(new InstancedMesh(new BoxGeometry(1, 0.06, 0.05), headMat, N), false, false);
-  const tails = add(new InstancedMesh(new BoxGeometry(1, 0.08, 0.05), tailMat, N), false, false);
+  const heads = add(new InstancedMesh(new BoxGeometry(1, 0.085, 0.16), headMat, N), false, false);
+  const tails = add(new InstancedMesh(new BoxGeometry(1, 0.1, 0.16), tailMat, N), false, false);
   const beams = lampsOn ? new InstancedMesh(new ConeGeometry(2.6, 16, 20, 1, true).translate(0, -8, 0).rotateX(-Math.PI / 2 + 0.06), beamMaterial('#dfe8ff', night ? 0.2 : 0.08), N) : null;
   if (beams) { beams.frustumCulled = false; scene.add(beams); }
   for (const m of [...styleMeshes.flatMap((s) => [s.body, s.glass, s.roof]), tires, rims, heads, tails]) m.frustumCulled = false;
@@ -499,6 +630,8 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
   const dummy = new Object3D(), tmp = new Matrix4(), part = new Matrix4(), ahead = new Vector3();
   const q = new Quaternion(), xAxis = new Vector3(1, 0, 0), scl = new Vector3(), v3 = new Vector3();
   function moveCars(dt: number) {
+    counts.fill(0);
+    let farCount = 0, wheels = 0;
     cars.forEach((car, i) => {
       const st = STYLES[car.style]!;
       let speed: number;
@@ -509,7 +642,7 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
         ahead.copy(c.getTangentAt(t)).multiplyScalar(car.up ? 1 : -1).add(dummy.position);
         speed = car.v * 120;
       } else if (car.kind === 'hw') {
-        car.z += car.dir * car.v * dt; if (car.z > HALF) car.z -= HALF * 2; else if (car.z < -HALF) car.z += HALF * 2;
+        car.z += car.dir * car.v * dt; if (car.z > HALF) car.z -= LENGTH; else if (car.z < NORTH) car.z += LENGTH;
         dummy.position.set(car.x, 0.05, car.z); ahead.set(car.x, 0.05, car.z + car.dir); speed = car.v;
       } else {
         car.x += car.dir * car.v * dt; if (car.x > HALF) car.x -= HALF * 2; else if (car.x < -HALF) car.x += HALF * 2;
@@ -517,44 +650,59 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
       }
       dummy.lookAt(ahead); dummy.updateMatrix();
       const M = dummy.matrix, sm = styleMeshes[car.style]!;
-      sm.body.setMatrixAt(car.slot, M); sm.glass.setMatrixAt(car.slot, M); sm.roof.setMatrixAt(car.slot, M);
-      car.spin += (speed * dt) / st.r;
-      q.setFromAxisAngle(xAxis, car.spin);
-      let k = 0;
-      for (const wz of st.wheels) for (const side of [-1, 1]) {
-        part.compose(v3.set(side * (st.W / 2 - 0.13), st.r, wz - st.L / 2), q, scl.set(1, st.r, st.r));
-        tires.setMatrixAt(i * 4 + k, tmp.multiplyMatrices(M, part));
-        part.compose(v3.set(side * (st.W / 2 - 0.01), st.r, wz - st.L / 2), q, scl.set(1, st.r, st.r));
-        rims.setMatrixAt(i * 4 + k, tmp.multiplyMatrices(M, part));
-        k++;
+      shadows.setMatrixAt(i,M);
+      if (dummy.position.distanceToSquared(camera.position) < 95 ** 2) {
+        const slot = counts[car.style]!++;
+        for (const mesh of [sm.body,sm.glass,sm.roof]) mesh.setMatrixAt(slot,M);
+        sm.body.setColorAt(slot,paints[i]!);
+        sm.roof.setColorAt(slot,paints[i]!);
+        car.spin += (speed * dt) / st.r;
+        q.setFromAxisAngle(xAxis, car.spin);
+        for (const wz of st.wheels) for (const side of [-1, 1]) {
+          part.compose(v3.set(side * (st.W / 2 - 0.13), st.r, wz - st.L / 2), q, scl.set(1, st.r, st.r));
+          tires.setMatrixAt(wheels, tmp.multiplyMatrices(M, part));
+          part.compose(v3.set(side * (st.W / 2 - 0.01), st.r, wz - st.L / 2), q, scl.set(1, st.r, st.r));
+          rims.setMatrixAt(wheels, tmp.multiplyMatrices(M, part));
+          wheels++;
+        }
+
+      } else {
+        distant.setMatrixAt(farCount,M);
+        distant.setColorAt(farCount++,paints[i]!);
       }
       q.identity();
       heads.setMatrixAt(i, tmp.multiplyMatrices(M, part.compose(v3.set(0, st.headY, st.L / 2 + 0.07), q, scl.set(st.W * 0.82, 1, 1))));
       tails.setMatrixAt(i, tmp.multiplyMatrices(M, part.compose(v3.set(0, st.tailY, -st.L / 2 - 0.07), q, scl.set(st.W * 0.88, 1, 1))));
       beams?.setMatrixAt(i, tmp.multiplyMatrices(M, part.compose(v3.set(0, st.headY, st.L / 2 + 0.1), q, scl.set(1, 1, 1))));
     });
-    for (const s of styleMeshes) for (const m of [s.body, s.glass, s.roof]) m.instanceMatrix.needsUpdate = true;
-    for (const m of [tires, rims, heads, tails, beams]) if (m) m.instanceMatrix.needsUpdate = true;
+    distant.count = farCount;
+    distant.instanceMatrix.needsUpdate = true;
+    if (distant.instanceColor) distant.instanceColor.needsUpdate = true;
+    tires.count = rims.count = wheels;
+    styleMeshes.forEach((s,i) => {
+      for (const m of [s.body,s.glass,s.roof]) {
+        m.count = counts[i]!;
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      }
+    });
+    for (const m of [tires, rims, heads, tails, beams, shadows]) if (m) m.instanceMatrix.needsUpdate = true;
   }
 
   // ---- the drone
-  const path = new CatmullRomCurve3([
-    new Vector3(70, 52, 190), new Vector3(26, 16, 110), new Vector3(5.5, 4.2, 48), new Vector3(5.2, 3.4, 0),
-    new Vector3(5.5, 4.4, -70), new Vector3(4.5, 5.2, -140), new Vector3(-30, 20, -200), new Vector3(-120, 50, -90),
-    new Vector3(-110, 22, 22), new Vector3(-50, 10.5, 2), new Vector3(20, 11, -2), new Vector3(90, 34, -40), new Vector3(140, 60, 80),
-  ], true, 'catmullrom', 0.5);
-  const camera = new PerspectiveCamera(55, 1, 0.5, 2200);
-  const center = new Vector3(0, 4, 0), look = new Vector3(), want = new Vector3(), focus = new Vector3();
-  let time = opts.still ? LOOP_SECONDS * 0.02 : 0, first = true;
-  function placeCamera(dt: number) {
-    const u = (((time / LOOP_SECONDS) % 1) + 1) % 1;
-    const p = path.getPointAt(u);
-    camera.position.set(p.x, Math.max(p.y, height(p.x, p.z) + 6), p.z); // never clip into a hill
-    want.copy(path.getPointAt((u + 0.014) % 1)).lerp(center, Math.min(0.8, Math.max(0, (p.y - 7) / 30)));
-    if (first) { look.copy(want); first = false; } else look.lerp(want, 1 - Math.exp(-dt * 2.5));
-    camera.lookAt(look);
-    // Shadows cover the area the camera is looking at.
-    focus.copy(look).lerp(camera.position, 0.35);
+  const camera = new PerspectiveCamera(51, 1, 0.5, 2200);
+  const focus = new Vector3();
+  let time = 0;
+  function placeCamera() {
+    // A closed tracking shot. The return leg climbs over the opposite lanes
+    // while the gimbal stays pointed north throughout the loop.
+    const a = time * 2 * Math.PI / LOOP_SECONDS;
+    const x = 4 + 9 * Math.sin(a + 0.42);
+    const y = 22 - 9 * Math.sin(a) + 2 * Math.cos(2*a);
+    const z = 80 + 160 * Math.cos(a);
+    camera.position.set(x,y,z);
+    camera.lookAt(x * 0.76, y - 7.5, z - 100);
+    focus.set(x,0,z - 40);
     light.target.position.copy(focus); light.position.copy(focus).addScaledVector(lightDir, 300);
     light.target.updateMatrixWorld();
   }
@@ -567,7 +715,7 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
   rays.uniforms.tOcc!.value = occRT.texture;
   rays.uniforms.color!.value = sunColor.clone().lerp(new Color('#ffffff'), 0.3);
   composer.addPass(rays);
-  const bloom = new UnrealBloomPass(new Vector2(256, 256), night ? 0.95 : 0.55, 0.55, night ? 0.75 : 0.9);
+  const bloom = new UnrealBloomPass(new Vector2(256, 256), night ? 0.34 : 0.19, 0.4, night ? 0.75 : 0.9);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const black = new MeshBasicMaterial({ color: '#000', fog: false });
@@ -609,7 +757,7 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   function render(dt: number) {
-    moveCars(dt); placeCamera(dt);
+    placeCamera(); moveCars(dt);
     renderSunOcclusion();
     composer.render(dt);
   }
@@ -640,7 +788,7 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
 
   return {
     setActive(on) { active = on; last = performance.now(); },
-    seek(u) { time = u * LOOP_SECONDS; first = true; render(0); },
+    seek(u) { time = u * LOOP_SECONDS; render(0); },
     destroy() {
       cancelAnimationFrame(raf); ro.disconnect();
       composer.dispose(); occRT.dispose(); envRT.dispose(); pmrem.dispose();
