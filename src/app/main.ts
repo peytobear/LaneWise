@@ -38,7 +38,6 @@ const mapView = new MapView($('map'), lastLocation ?? undefined);
 // ---- State ------------------------------------------------------------------------------
 let here: { coord: LonLat; accuracy: number } | null = null;
 let origin: Place | null = null; // null = current location
-let pickingOrigin = false;
 let destination: Place | null = null;
 let routes: NavRoute[] = [];
 let selected = 0;
@@ -72,16 +71,19 @@ function show(name: ScreenName) {
 }
 
 // ---- Location ---------------------------------------------------------------------------
+/** The main screen stays quiet: this line only appears when there's a location problem. */
+function locStatus(text: string) { const el = $('loc-status'); el.textContent = text; el.hidden = !text; }
+
 function locate() {
-  if (!('geolocation' in navigator)) { $('loc-status').textContent = 'This browser has no location access.'; return; }
-  if (!window.isSecureContext) { $('loc-status').textContent = 'Location needs HTTPS. See the README for opening LaneWise on your phone.'; return; }
+  if (!('geolocation' in navigator)) { locStatus('This browser has no location access.'); return; }
+  if (!window.isSecureContext) { locStatus('Location needs HTTPS. See the README for opening LaneWise on your phone.'); return; }
   if (lastLocation) here = { coord: lastLocation, accuracy: 2000 }; // good enough to search nearby right away
-  $('loc-status').textContent = 'Finding your location…';
   const got = (p: GeolocationPosition) => {
     const first = !here || here.accuracy > 1000;
     here = { coord: [p.coords.longitude, p.coords.latitude], accuracy: p.coords.accuracy };
     saveLastLocation(here.coord);
-    $('loc-status').textContent = `Location found (±${Math.round(p.coords.accuracy)} m).`;
+    locStatus('');
+    if (first && !$<HTMLInputElement>('search').value.trim()) renderQuick(); // show distances to recents
     if (!routes.length && (first || !lastLocation)) mapView.map.jumpTo({ center: here.coord, zoom: 13 });
     mapView.showMe(here.coord, 0);
   };
@@ -89,7 +91,7 @@ function locate() {
   navigator.geolocation.getCurrentPosition(got, () => {}, { enableHighAccuracy: false, timeout: 4000, maximumAge: 10 * 60 * 1000 });
   navigator.geolocation.getCurrentPosition(
     got,
-    (e) => { if (!here || here.accuracy >= 2000) $('loc-status').textContent = e.code === 1 ? 'Location permission denied. You can still pick a start point or try a demo.' : 'Could not get your location.'; },
+    (e) => { if (!here || here.accuracy >= 2000) locStatus(e.code === 1 ? 'Location is off for LaneWise, so routes need a start point: tap ⋯ on a place → Start from here.' : 'Could not get your location.'); },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
   );
 }
@@ -108,7 +110,7 @@ $('search').addEventListener('input', () => {
 
 // Search expand: focusing the box folds the title bar away and shows Cancel.
 const searchScreen = $('screen-search');
-$('search').addEventListener('focus', () => searchScreen.classList.add('searching'));
+$('search').addEventListener('focus', () => { searchScreen.classList.add('searching'); $('btn-search-cancel').removeAttribute('aria-hidden'); });
 $('search').addEventListener('blur', () => {
   // Leave it open while there's a query (the user may be scrolling results).
   setTimeout(() => { if (!$<HTMLInputElement>('search').value.trim() && document.activeElement !== $('search')) collapseSearch(); }, 120);
@@ -121,7 +123,7 @@ $('btn-search-cancel').addEventListener('click', () => {
   input.blur();
   collapseSearch();
 });
-function collapseSearch() { searchScreen.classList.remove('searching'); }
+function collapseSearch() { searchScreen.classList.remove('searching'); $('btn-search-cancel').setAttribute('aria-hidden', 'true'); }
 /** Searches stay within this distance of you unless you ask for everywhere. */
 const LOCAL_KM = 150;
 async function runSearch(q: string, everywhere = false) {
@@ -134,7 +136,7 @@ async function runSearch(q: string, everywhere = false) {
     if (res.length === 0 && !widened) { res = await geocoder.search(q, near, searchCtl.signal); widened = true; }
     $('quick').hidden = true;
     $('results').innerHTML = res.length ? '' : '<li class="muted small">No places found.</li>';
-    for (const p of res) $('results').append(placeRow(p, true));
+    for (const p of res) $('results').append(placeRow(p));
     handoff($('results'));
     if (!widened) {
       const li = document.createElement('li');
@@ -147,10 +149,10 @@ async function runSearch(q: string, everywhere = false) {
   }
 }
 
-function placeRow(p: Place, saveable: boolean, label?: 'Home' | 'Work'): HTMLLIElement {
+function placeRow(p: Place): HTMLLIElement {
   const li = document.createElement('li');
   const dist = here ? ` · ${shortDistance(haversine(here.coord, p.coord), units)}` : '';
-  li.innerHTML = `<button class="main">${label ? `<strong>${label}</strong> · ` : ''}${esc(p.name)}<span class="sub">${esc(p.detail)}${dist}</span></button>`;
+  li.innerHTML = `<button class="main">${esc(p.name)}<span class="sub">${esc(p.detail)}${dist}</span></button>`;
   li.querySelector('button')!.addEventListener('click', () => choosePlace(p));
   const more = document.createElement('button');
   more.type = 'button';
@@ -160,64 +162,37 @@ function placeRow(p: Place, saveable: boolean, label?: 'Home' | 'Work'): HTMLLIE
   more.setAttribute('aria-haspopup', 'menu');
   more.setAttribute('aria-expanded', 'false');
   more.addEventListener('click', () => {
-    const save = (which: 'home' | 'work') => () => {
-      const s = loadPlaces(); s[which] = p; savePlaces(s);
-      more.textContent = '✓'; more.setAttribute('aria-label', `Saved as ${which === 'home' ? 'Home' : 'Work'}`);
-      setTimeout(renderQuick, 900);
-    };
-    const items: MenuItem[] = [];
-    if (saveable) items.push({ label: 'Set as Home', action: save('home') }, { label: 'Set as Work', action: save('work') });
-    items.push({ label: 'Start from here', action: () => setOrigin(p) });
-    if (label) items.push({ label: `Remove ${label}`, danger: true, action: () => { const s = loadPlaces(); delete s[label === 'Home' ? 'home' : 'work']; savePlaces(s); renderQuick(); } });
+    const items: MenuItem[] = [{ label: 'Start from here', action: () => setOrigin(p) }];
+    if (loadPlaces().recent.some((x) => samePlace(x, p))) {
+      items.push({ label: 'Remove from recents', danger: true, action: () => { const s = loadPlaces(); s.recent = s.recent.filter((x) => !samePlace(x, p)); savePlaces(s); renderQuick(); } });
+    }
     openMenu(more, items);
   });
   li.append(more);
   return li;
 }
+const samePlace = (a: Place, b: Place) => a.name === b.name && Math.abs(a.coord[0] - b.coord[0]) < 1e-5 && Math.abs(a.coord[1] - b.coord[1]) < 1e-5;
 
 function setOrigin(p: Place) {
-  origin = p; pickingOrigin = false;
-  $('from-label').textContent = `${p.name} (tap for current location)`;
-  $<HTMLInputElement>('search').placeholder = 'Where to?';
+  origin = p;
+  $('from-label').textContent = p.name;
+  $('from-chip').hidden = false;
+  $('from-chip').setAttribute('aria-label', `Starting from ${p.name}. Tap to start from your location instead.`);
 }
 
 function renderQuick() {
-  const s = loadPlaces();
-  const saved = $('saved');
-  saved.innerHTML = '';
-  for (const which of ['home', 'work'] as const) {
-    const p = s[which];
-    if (p) saved.append(placeRow(p, false, which === 'home' ? 'Home' : 'Work'));
-    else { const li = document.createElement('li'); li.innerHTML = `<span class="muted small" style="padding:12px 4px">${which === 'home' ? 'Home' : 'Work'} not set. Search for it, then tap ⋯ → “Set as ${which === 'home' ? 'Home' : 'Work'}”.</span>`; saved.append(li); }
-  }
-  $('recent').innerHTML = s.recent.length ? '' : '<li class="muted small" style="padding:10px 4px">No recent places yet.</li>';
-  for (const p of s.recent) $('recent').append(placeRow(p, true));
-  $('demos').innerHTML = '';
-  for (const sc of SCENARIOS) {
-    const li = document.createElement('li');
-    li.innerHTML = `<button class="main">${esc(sc.title)}<span class="sub">${esc(sc.description)}</span></button>`;
-    li.querySelector('button')!.addEventListener('click', () => openDemo(sc.id));
-    $('demos').append(li);
-  }
+  const { recent } = loadPlaces();
+  $('recent-title').hidden = recent.length === 0;
+  $('recent').innerHTML = '';
+  for (const p of recent) $('recent').append(placeRow(p));
 }
 
 $('from-chip').addEventListener('click', () => {
-  if (origin) { origin = null; $('from-label').textContent = 'Current location'; return; }
-  pickingOrigin = !pickingOrigin;
-  $('from-label').textContent = pickingOrigin ? 'search for a start point…' : 'Current location';
-  $<HTMLInputElement>('search').placeholder = pickingOrigin ? 'Start from…' : 'Where to?';
-  $('search').focus();
+  origin = null;
+  $('from-chip').hidden = true;
 });
 
 function choosePlace(p: Place) {
-  if (pickingOrigin) {
-    origin = p; pickingOrigin = false;
-    $('from-label').textContent = `${p.name} (tap for current location)`;
-    $<HTMLInputElement>('search').placeholder = 'Where to?';
-    $<HTMLInputElement>('search').value = '';
-    $('results').innerHTML = ''; $('quick').hidden = false;
-    return;
-  }
   addRecent(p);
   destination = p;
   planRoutes();
@@ -524,7 +499,6 @@ $('btn-clear-places').addEventListener('click', () => { savePlaces({ recent: [] 
 $('btn-settings').addEventListener('click', () => { fillVoices(); fillSettings(); show('settings'); });
 $('btn-settings-back').addEventListener('click', () => { show('search'); renderQuick(); });
 $('provider-info').textContent = `Routing: ${routing.attribution}. Search: ${geocoder.attribution}. Map: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors.`;
-$('attrib').textContent = `${routing.attribution} · ${geocoder.attribution}`;
 
 // ---- Boot -------------------------------------------------------------------------------
 renderQuick();

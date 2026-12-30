@@ -170,9 +170,14 @@ input.switch:focus-visible, .seg input:focus-visible + span, .menu-item:focus-vi
 .menu.open .menu-item:nth-child(2) { transition-delay: .03s; } .menu.open .menu-item:nth-child(3) { transition-delay: .06s; } .menu.open .menu-item:nth-child(4) { transition-delay: .09s; }
 .danger-text { color: var(--bad); }
 
-/* Search expand: tapping the box folds the title bar away, widens the box, shows Cancel. */
-.search-bar { max-height: 64px; overflow: hidden; transition: max-height .32s var(--ease-out), opacity .2s, min-height .32s var(--ease-out); }
-#screen-search.searching .search-bar { max-height: 0; min-height: 0; opacity: 0; }
+/* Search expand: tapping the box swaps the settings button for Cancel and lifts the box. */
+#screen-search { padding-top: calc(env(safe-area-inset-top) + 20px); }
+.icon-btn.ghost { flex: none; background: none; color: var(--muted); font-size: 22px; min-width: 48px; overflow: hidden;
+  transition: max-width .32s var(--ease-out), min-width .32s var(--ease-out), opacity .2s, padding .32s var(--ease-out), transform .34s var(--spring); max-width: 56px; }
+#screen-search.searching .icon-btn.ghost { max-width: 0; min-width: 0; padding: 0; opacity: 0; }
+#from-chip { margin: 10px 0 0; }
+#loc-status { margin: 10px 4px 0; }
+#recent-title { margin-top: 22px; }
 .search-box { display: flex; align-items: center; gap: 0; position: sticky; top: calc(-8px - env(safe-area-inset-top)); z-index: 3; background: var(--bg);
   padding: 4px 0; transition: gap .32s var(--ease-out); }
 .search-box input { transition: border-color .2s, box-shadow .32s var(--ease-out), font-size .32s var(--ease-out), padding .32s var(--ease-out); }

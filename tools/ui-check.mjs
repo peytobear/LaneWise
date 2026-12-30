@@ -34,7 +34,7 @@ const said = (page) => page.evaluate(() => window.__said.splice(0));
 if (which === 'demo' || which === 'all') {
   const page = await newPage();
   await page.screenshot({ path: `${out}/1-search.png` });
-  await page.evaluate(() => [...document.querySelectorAll('#demos button')][0].click());
+  await page.evaluate(() => window.lanewise.openDemo('trap'));
   await sleep(1500);
   await page.screenshot({ path: `${out}/2-demo-preview.png` });
   console.log('PREVIEW:', (await text(page, '#route-lanes')).replace(/\n/g, ' | '));
@@ -99,7 +99,7 @@ if (which === 'reroute' || which === 'all') {
 
 if (which === 'dark' || which === 'all') {
   const page = await newPage(true);
-  await page.evaluate(() => [...document.querySelectorAll('#demos button')][1].click());
+  await page.evaluate(() => window.lanewise.openDemo('pocket'));
   await sleep(1000);
   await page.click('#btn-simulate');
   for (let i = 0; i < 2; i++) await page.click('#btn-sim-speed');

@@ -18,27 +18,20 @@
 <body>
   <div id="map"></div>
 
-  <!-- Search -->
+  <!-- Search: just "Where to?" and recent places -->
   <section id="screen-search" class="screen panel" hidden>
-    <header class="bar search-bar">
-      <h1>LaneWise</h1>
-      <button id="btn-settings" class="icon-btn" aria-label="Settings">⚙</button>
-    </header>
-    <button id="from-chip" class="chip">From: <span id="from-label">Current location</span></button>
     <div class="search-box">
-      <input id="search" type="search" placeholder="Where to?" autocomplete="off" enterkeyhint="search" aria-label="Search for a place" />
-      <button id="btn-search-cancel" type="button" class="search-cancel" tabindex="-1">Cancel</button>
+      <input id="search" type="search" placeholder="Where to?" autocomplete="off" enterkeyhint="search" aria-label="Where to?" />
+      <button id="btn-settings" type="button" class="icon-btn ghost" aria-label="Settings">⚙</button>
+      <button id="btn-search-cancel" type="button" class="search-cancel" tabindex="-1" aria-hidden="true">Cancel</button>
     </div>
-    <p id="loc-status" class="muted small"></p>
+    <button id="from-chip" type="button" class="chip" hidden>From <span id="from-label"></span> <span aria-hidden="true">✕</span></button>
+    <p id="loc-status" class="muted small" hidden></p>
     <ul id="results" class="list"></ul>
     <div id="quick">
-      <ul id="saved" class="list"></ul>
-      <h2 class="section">Recent</h2>
+      <h2 id="recent-title" class="section" hidden>Recent</h2>
       <ul id="recent" class="list"></ul>
-      <h2 class="section">Desk demos (no GPS needed)</h2>
-      <ul id="demos" class="list"></ul>
     </div>
-    <footer class="attrib small muted" id="attrib"></footer>
   </section>
 
   <!-- Route preview -->
@@ -113,7 +106,7 @@
         <div class="seg" role="radiogroup" aria-labelledby="lbl-units"><label><input type="radio" name="units" value="auto" /><span>Auto</span></label><label><input type="radio" name="units" value="imperial" /><span>Miles</span></label><label><input type="radio" name="units" value="metric" /><span>km</span></label></div></div>
       <div class="row"><span id="lbl-theme">Theme</span>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-theme"><label><input type="radio" name="theme" value="auto" /><span>Auto</span></label><label><input type="radio" name="theme" value="light" /><span>Light</span></label><label><input type="radio" name="theme" value="dark" /><span>Dark</span></label></div></div>
-      <div class="row"><span>Saved places</span><button type="button" id="btn-clear-places" class="secondary">Clear saved places and last location</button></div>
+      <div class="row"><span>Saved places</span><button type="button" id="btn-clear-places" class="secondary">Clear recent places and last location</button></div>
     </form>
     <div class="about small muted">
       <p>Lane advice comes from OpenStreetMap lane markings. Many streets have none. When data is missing, LaneWise says so and gives plain directions. <strong>Real signs and road markings always win.</strong></p>
