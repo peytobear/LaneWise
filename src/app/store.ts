@@ -7,6 +7,9 @@ export interface Settings {
   voice: boolean;
   /** Speech voice by name; '' picks the most natural one installed. */
   voiceName: string;
+  /** Downloaded AI voice (Kokoro) instead of the built-in one. */
+  naturalVoice: boolean;
+  naturalVoiceId: string;
   /** 1 normal, 1.5 earlier, 2 earliest. */
   warnFactor: number;
   avoidTolls: boolean;
@@ -16,7 +19,7 @@ export interface Settings {
   theme: 'auto' | 'light' | 'dark';
 }
 
-const DEFAULTS: Settings = { localWeather: false, voice: true, voiceName: '', warnFactor: 1, avoidTolls: false, avoidHighways: false, carpool: false, units: 'auto', theme: 'auto' };
+const DEFAULTS: Settings = { localWeather: false, voice: true, voiceName: '', naturalVoice: false, naturalVoiceId: 'af_heart', warnFactor: 1, avoidTolls: false, avoidHighways: false, carpool: false, units: 'auto', theme: 'auto' };
 const KEY = 'lanewise.settings.v1';
 
 export function loadSettings(): Settings {

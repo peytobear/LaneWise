@@ -27,12 +27,12 @@ function phoneQr(): Plugin {
 // add that host to connect-src.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'", // the natural voice's speech engine is WebAssembly
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://tiles.openfreemap.org",
   "font-src 'self'",
-  "connect-src 'self' https://tiles.openfreemap.org https://valhalla1.openstreetmap.de https://photon.komoot.io https://overpass-api.de https://api.open-meteo.com",
+  "connect-src 'self' https://tiles.openfreemap.org https://valhalla1.openstreetmap.de https://photon.komoot.io https://overpass-api.de https://api.open-meteo.com https://huggingface.co https://*.huggingface.co https://*.hf.co", // hf: natural voice model download
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",

@@ -18,6 +18,7 @@ import { addRecent, clearLastLocation, loadLastLocation, loadPlaces, loadSetting
 import { Voice } from './voice';
 import { isNativeApp, keepScreenOn, watchLocation } from './native';
 import { playIntro } from './scene';
+import { forecastUtterances } from './natural/forecast';
 import type { Flyover } from './flyover';
 import { closeMenus, handoff, initSegmented, openMenu, showSkeleton, type MenuItem } from './motion';
 
@@ -35,6 +36,35 @@ voice.enabled = settings.voice;
 voice.preferred = settings.voiceName;
 voice.pick();
 voice.onVoicesChanged = () => fillVoices();
+
+// ---- Natural voice ------------------------------------------------------------------------
+// Loaded only when turned on in Settings: the engine and the model are large.
+let natural: import('./natural/natural').NaturalVoice | null = null;
+let naturalNotice = '';
+async function setNatural(on: boolean) {
+  if (!on) { natural?.disable(); voice.useNatural(null); renderNatural(); return; }
+  const { NaturalVoice } = await import('./natural/natural');
+  if (!natural) {
+    natural = new NaturalVoice();
+    natural.onStatus = renderNatural;
+  }
+  natural.voiceId = settings.naturalVoiceId;
+  voice.useNatural(natural);
+  natural.enable();
+  renderNatural();
+}
+function renderNatural() {
+  $('natural-box').hidden = !settings.naturalVoice;
+  const n = natural, prog = $('natural-progress');
+  prog.hidden = !(n && n.status === 'downloading');
+  if (n) prog.style.setProperty('--p', String(n.progress));
+  $('natural-status').textContent = naturalNotice ? naturalNotice
+    : !n || n.status === 'off' ? ''
+    : n.status === 'downloading' ? `Downloading the voice… ${Math.round(n.progress * 100)}%. Directions use the current voice until it's ready.`
+    : n.status === 'loading' ? 'Getting the voice ready…'
+    : n.status === 'ready' ? 'Ready. Upcoming directions are prepared ahead of time; if one isn\'t ready in time, the current voice says it, so you\'re never late.'
+    : `Couldn't load the natural voice (${n.error}). Directions use the current voice.`;
+}
 const lastLocation = loadLastLocation();
 const mapView = new MapView($('map'), lastLocation ?? undefined);
 
@@ -351,6 +381,8 @@ function renderPreview() {
   const spots: Spot[] = s.trickySpots.map((t) => ({ coord: r.approachCoords[t.approachIndex]!, kind: t.kind }));
   if (isDemo) r.model.approaches.forEach((a, i) => a.name && spots.push({ coord: r.approachCoords[i]!, kind: 'label', text: a.name }));
   mapView.showRoutes(routes, selected, spots);
+  // Get the first directions ready while you're still looking at the route.
+  if (routes[selected]) prefetchSpeech({ route: routes[selected]!, state: { pos: 0 }, fix: { speed: 13.4 } }, false);
   $<HTMLButtonElement>('btn-start').disabled = isDemo;
   $<HTMLButtonElement>('btn-start').title = isDemo ? 'Demos play in the simulator' : '';
   $<HTMLButtonElement>('btn-simulate').disabled = false;
@@ -378,6 +410,7 @@ async function startDrive(simulate: boolean) {
   mapView.showRoutes([r], 0, summarizeRoute(r.model, settings).trickySpots.map((t) => ({ coord: r.approachCoords[t.approachIndex]!, kind: t.kind })));
   mapView.following = true;
   mapView.setDriving(true);
+  lastPrefetch = -1e9;
   lastSky = 0;
   updateDriveInsets();
   $('btn-recenter').hidden = true;
@@ -387,7 +420,7 @@ async function startDrive(simulate: boolean) {
   }, isDemo ? null : routing, {
     onUpdate: renderDrive,
     onSay: (u) => voice.say(u),
-    onRerouted: (nr) => { mapView.showRoutes([nr], 0, []); sim?.follow(nr); },
+    onRerouted: (nr) => { mapView.showRoutes([nr], 0, []); sim?.follow(nr); lastPrefetch = -1e9; },
     onUpgraded: (nr) => { mapView.showRoutes([nr], 0, summarizeRoute(nr.model, settings).trickySpots.map((t) => ({ coord: nr.approachCoords[t.approachIndex]!, kind: t.kind }))); },
     onRerouteFailed: () => banner('Couldn\'t reroute. Trying again shortly.'),
   });
@@ -433,8 +466,19 @@ function banner(text: string, ms = 6000) {
 }
 
 let lastRender = 0;
+/** Natural voice: prepare what's coming up on the route, nearest first. */
+let lastPrefetch = 0;
+function prefetchSpeech(u: Pick<NavUpdate, 'route'> & { state: { pos: number }; fix: { speed: number } }, moving = true) {
+  if (!natural || !voice.enabled) return;
+  lastPrefetch = performance.now();
+  const opts = { units, carpool: settings.carpool, warnFactor: settings.warnFactor, quickTurnGap: 600 };
+  // Nearest few only: a phone makes a line in a few seconds, so the closest ones come first.
+  natural.prefetch(forecastUtterances(u.route.model, u.state.pos, u.fix.speed, opts).slice(0, 12), moving);
+}
+
 function renderDrive(u: NavUpdate) {
   const { state } = u;
+  if (performance.now() - lastPrefetch > 3000) prefetchSpeech(u);
   const m = state.nextManeuver;
   if (state.arrived) {
     $('man-icon').innerHTML = '🏁';
@@ -554,9 +598,19 @@ function fillVoices() {
     : /Edg\//.test(ua) ? 'Edge normally offers natural voices; if none are listed, check your internet connection.'
     : 'For the most natural voices on Windows, open LaneWise in Microsoft Edge (its "Natural" voices), or in Chrome pick "Google US English".';
 }
-$('btn-voice-test').addEventListener('click', () => voice.test());
+$('btn-voice-test').addEventListener('click', () => { voice.unlock(); voice.test(); });
+$('btn-natural-test').addEventListener('click', () => { voice.unlock(); voice.test(); });
+$('btn-natural-forget').addEventListener('click', () => {
+  void natural?.forget();
+  settings = { ...settings, naturalVoice: false }; saveSettings(settings);
+  voice.useNatural(null); fillSettings();
+  naturalNotice = 'Removed. Turn Natural voice on again to re-download it.'; renderNatural();
+});
 const segments = [...document.querySelectorAll<HTMLElement>('.seg')].map(initSegmented);
 function fillSettings() {
+  const ns = $<HTMLSelectElement>('natural-select');
+  if (!ns.options.length) void import('./natural/natural').then(({ NATURAL_VOICES }) => { ns.innerHTML = NATURAL_VOICES.map((v) => `<option value="${v.id}">${esc(v.label)}</option>`).join(''); ns.value = settings.naturalVoiceId; });
+  renderNatural();
   for (const [k, v] of Object.entries(settings)) {
     const el = form.elements.namedItem(k) as HTMLInputElement | HTMLSelectElement | null;
     if (!el) continue;
@@ -568,11 +622,16 @@ form.addEventListener('change', () => {
   const g = (k: string) => form.elements.namedItem(k) as HTMLInputElement;
   settings = {
     localWeather: g('localWeather').checked,
-    voice: g('voice').checked, voiceName: (form.elements.namedItem('voiceName') as HTMLSelectElement).value, warnFactor: Number(g('warnFactor').value), avoidTolls: g('avoidTolls').checked,
+    voice: g('voice').checked, voiceName: (form.elements.namedItem('voiceName') as HTMLSelectElement).value,
+    naturalVoice: g('naturalVoice').checked, naturalVoiceId: (form.elements.namedItem('naturalVoiceId') as HTMLSelectElement).value || 'af_heart', warnFactor: Number(g('warnFactor').value), avoidTolls: g('avoidTolls').checked,
     avoidHighways: g('avoidHighways').checked, carpool: g('carpool').checked,
     units: g('units').value as Settings['units'], theme: g('theme').value as Settings['theme'],
   };
+  const naturalOn = !!natural && natural.status !== 'off';
   saveSettings(settings);
+  if (settings.naturalVoice !== naturalOn) { naturalNotice = ''; void setNatural(settings.naturalVoice); }
+  natural?.setVoice(settings.naturalVoiceId);
+  renderNatural();
   flyover?.setWeather(settings.localWeather);
   units = resolveUnits(settings);
   voice.enabled = settings.voice;
@@ -588,6 +647,16 @@ $('provider-info').textContent = `Routing: ${routing.attribution}. Search: ${geo
 // ---- Boot -------------------------------------------------------------------------------
 renderQuick();
 renderFrom();
+{
+  // If the phone closed the app while the voice was loading (usually out of memory), don't
+  // try again automatically.
+  if (settings.naturalVoice && localStorage.getItem('lanewise.natural.loading')) {
+    localStorage.removeItem('lanewise.natural.loading');
+    settings = { ...settings, naturalVoice: false }; saveSettings(settings);
+    naturalNotice = 'The natural voice was turned off: the app closed unexpectedly while loading it last time, possibly from low memory. You can try again.';
+  }
+  if (settings.naturalVoice) setTimeout(() => { if (settings.naturalVoice && !natural) void setNatural(true); }, 1500);
+}
 // 3D avenue flyover behind the main page. Three.js is large, so it loads after the page
 // is up; it fades in when ready and only animates while the main page is showing.
 let flyover: Flyover | null = null;
@@ -618,6 +687,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) naviga
 
 // Exposed for the simulator page and debugging in the console.
 Object.assign(window, { lanewise: {
+  /** Testing: the natural voice engine, once turned on. */
+  natural: () => natural,
+  /** Testing: which voice spoke the last line ('natural' | 'fallback'). */
+  lastVoice: () => voice.lastSpoken,
   openDemo, startDrive,
   /** Testing: jump the main-page flyover to a point in its loop (0–1). */
   flySeek: (u: number) => flyover?.seek(u),

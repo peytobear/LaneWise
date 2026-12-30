@@ -99,6 +99,15 @@
         <span class="voice-pick"><select name="voiceName" id="voice-select"><option value="">Most natural available</option></select>
         <button type="button" id="btn-voice-test" class="secondary">Test</button></span></div>
       <p id="voice-hint" class="small muted voice-hint"></p>
+      <label class="row"><span>Natural voice<small class="muted row-sub">AI voice that runs on your phone. One-time download, about 100 MB; Wi‑Fi recommended.</small></span><input type="checkbox" class="switch" role="switch" name="naturalVoice" /></label>
+      <div id="natural-box" class="natural-box" hidden>
+        <div class="row voice-row"><span>Speaker</span>
+          <span class="voice-pick"><select name="naturalVoiceId" id="natural-select"></select>
+          <button type="button" id="btn-natural-test" class="secondary">Test</button></span></div>
+        <div id="natural-progress" class="natural-progress" hidden><div class="bar"><i></i></div></div>
+        <p id="natural-status" class="small muted" aria-live="polite"></p>
+        <button type="button" id="btn-natural-forget" class="link-btn small">Remove the download from this phone</button>
+      </div>
       <div class="row"><span id="lbl-warnFactor">Lane warnings</span>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-warnFactor"><label><input type="radio" name="warnFactor" value="1" /><span>Normal</span></label><label><input type="radio" name="warnFactor" value="1.5" /><span>Earlier</span></label><label><input type="radio" name="warnFactor" value="2" /><span>Earliest</span></label></div></div>
       <label class="row"><span>Avoid tolls</span><input type="checkbox" class="switch" role="switch" name="avoidTolls" /></label>

@@ -299,3 +299,10 @@ input.switch:focus-visible, .seg input:focus-visible + span, .menu-item:focus-vi
     color-mix(in srgb, var(--sky-horizon) calc(var(--sky-glow, 0) * var(--sun-glow, 1) * 100%), transparent) 0, transparent 100%),
   linear-gradient(180deg, var(--sky-top) 0, var(--sky) calc(var(--horizon, 0px) - 140px), var(--sky-horizon) var(--horizon, 0px));
   transition: background-color 2s; }
+
+/* ---- Natural voice (Settings) ---------------------------------------------------------- */
+.row-sub { display: block; font-size: 12px; margin-top: 2px; font-weight: 400; }
+.natural-box { margin: -2px 0 6px; }
+.natural-progress .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 4px 0 2px; }
+.natural-progress .bar i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--accent, #1f6feb); border-radius: 3px; transition: width .3s var(--ease-out); }
+.link-btn { background: none; border: 0; padding: 4px 0; color: var(--muted); text-decoration: underline; cursor: pointer; }
