@@ -26,7 +26,11 @@ On the search screen, scroll to **Desk demos** and pick **"Your problem: right l
 
 You can also simulate a real route. Allow location (or tap **From** to pick a start point), search for a destination, and press **Simulate drive** instead of **Start**. On real routes, **Miss turn** makes the simulator drive straight past the next turn so you can watch it reroute.
 
-## Open it on your phone
+## Use it on your iPhone (easiest)
+
+Open **https://peytobear.github.io/LaneWise/** in Safari, tap Share → **Add to Home Screen**, then launch it from the icon. It updates itself every time code is pushed to `main` (`.github/workflows/pages.yml`). Keep the screen on and LaneWise open while driving; the installed app below removes that limit.
+
+## Open it on your phone (from this PC)
 
 Phone browsers only give GPS to HTTPS pages, so there's an HTTPS mode:
 

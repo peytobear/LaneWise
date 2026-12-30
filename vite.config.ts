@@ -22,6 +22,8 @@ function phoneQr(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
+  // Relative paths: the same build works at github.io/LaneWise/, at / and inside the iPhone app.
+  base: './',
   plugins: mode === 'phone' ? [basicSsl(), phoneQr()] : [],
   server: { host: mode === 'phone' ? true : '127.0.0.1', port: 5173 },
   preview: { host: true, port: 4173 },

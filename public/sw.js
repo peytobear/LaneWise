@@ -1,8 +1,8 @@
 // Caches the app itself so it opens fast and installs as a PWA. Map tiles, routes and search
 // are never cached here: they need the network (and the tile/search policies forbid prefetching).
-const CACHE = 'lanewise-shell-v1';
+const CACHE = 'lanewise-shell-v2';
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png'])));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', 'manifest.webmanifest', 'icons/icon-192.png'])));
   self.skipWaiting();
 });
 self.addEventListener('activate', (e) => {
@@ -16,6 +16,6 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(e.request)
       .then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('/'))),
+      .catch(() => caches.match(e.request).then((r) => r || caches.match('./'))),
   );
 });

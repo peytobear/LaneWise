@@ -469,7 +469,7 @@ $('attrib').textContent = `${routing.attribution} · ${geocoder.attribution}`;
 renderQuick();
 show('search');
 locate();
-if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Exposed for the simulator page and debugging in the console.
 Object.assign(window, { lanewise: { openDemo, startDrive } });
