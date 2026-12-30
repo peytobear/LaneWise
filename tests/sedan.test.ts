@@ -11,7 +11,9 @@ describe('sedan detail levels', () => {
         for (const part of group.children) {
           if (!(part instanceof Mesh)) throw new Error('Expected a batched mesh');
           const {position,normal}=part.geometry.attributes;
-          expect(position.count%3).toBe(0);
+          const indices=part.geometry.getIndex();
+          expect((indices?.count ?? position.count)%3).toBe(0);
+          if(indices) expect(indices.array.every((i:number)=>i>=0 && i<position.count)).toBe(true);
           expect(position.count).toBe(normal.count);
           expect(position.array.every(Number.isFinite)).toBe(true);
           expect(normal.array.every(Number.isFinite)).toBe(true);

@@ -1,7 +1,7 @@
 import { CanvasTexture, MeshBasicMaterial, ACESFilmicToneMapping, Color, DirectionalLight, HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGLRenderer, PCFSoftShadowMap } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { displaySedan } from '../../src/app/sedan';
+import { displaySedan, vehicleTypes, type VehicleType } from '../../src/app/sedan';
 
 const params=new URLSearchParams(location.search);
 const view=params.get('view')??'three';
@@ -40,7 +40,9 @@ function contact(x:number,z:number,w:number,d:number) {
 }
 contact(0,0,3.27,6.87);
 for(const x of [-0.805,0.805]) for(const z of [-1.46,1.43]) contact(x,z,0.75,0.92);
-const car=displaySedan('#426481');
+const kind=vehicleTypes.find(t=>t===params.get('model')) ?? 'sedan';
+const finishes={sedan:'#426481',suv:'#495964',sport:'#a91a20',pickup:'#a6acb3',taxi:'#ffb012',borough:'#87b836'};
+let car=displaySedan(finishes[kind],kind);
 scene.add(car);
 const cam=new PerspectiveCamera(22,16/9,0.1,200);
 if(view==='side') cam.position.set(8.7,1.38,0);
@@ -48,6 +50,7 @@ else if(view==='rear') cam.position.set(6,2.5,-6.6);
 else if(view==='wheel') cam.position.set(2.72,0.6,2.51);
 else cam.position.set(6.2,2.46,6.1);
 if(view==='wheel') cam.lookAt(0.82,0.353,1.43); else cam.lookAt(0,0.69,0);
+if(kind==='pickup' && view!=='wheel') cam.position.multiplyScalar(1.17);
 renderer.render(scene,cam);
 const controls=new OrbitControls(cam,renderer.domElement);
 if(view==='wheel') controls.target.set(0.82,0.353,1.43); else controls.target.set(0,0.69,0);
@@ -56,4 +59,18 @@ controls.minDistance=1.5;
 controls.maxDistance=16;
 controls.update();
 controls.addEventListener('change',()=>renderer.render(scene,cam));
-Object.assign(window,{done:true,renderer,cam,scene,controls});
+function selectModel(next:VehicleType) {
+  if(!vehicleTypes.includes(next)) return;
+  scene.remove(car);
+  car.traverse(part=>{
+    if(part instanceof Mesh) {part.geometry.dispose();part.material.dispose();}
+  });
+  car=displaySedan(finishes[next],next);
+  scene.add(car);
+  controls.target.set(0,0.79,0);
+  cam.position.set(6,2.5,-6.6).multiplyScalar(next==='pickup'?1.17:1);
+  renderer.shadowMap.needsUpdate=true;
+  controls.update();
+  renderer.render(scene,cam);
+}
+Object.assign(window,{done:true,renderer,cam,scene,controls,selectModel});

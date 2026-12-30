@@ -1,11 +1,11 @@
 import { PMREMGenerator } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { sedanModel, axles, radius } from './sedan';
+import { createTraffic, flight, duration, block, routeLength } from './traffic';
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight,
-  DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Fog, HemisphereLight, InstancedMesh,
-  Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
-  RepeatWrapping, Scene, Shape, SRGBColorSpace, TextureLoader, Vector2, WebGLRenderer,
+  DoubleSide, Float32BufferAttribute, Fog, HemisphereLight, InstancedMesh,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
+  RepeatWrapping, Scene, SRGBColorSpace, TextureLoader, WebGLRenderer,
   type Material, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -14,75 +14,13 @@ import { skyPainter, weatherFeed } from './avenueSky';
 function rng(seed: number) { return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646; }
 
 
-type P = [number, number];
-interface CarStyle {
-  name: string; L: number; W: number; r: number; wheels: [number, number];
-  top: P[]; // outline over the top, rear bottom → front bottom (x from the rear bumper, y up)
-  glass: P[]; // greenhouse, rear → front, along the belt line
-  headY: number; tailY: number; weight: number;
-}
-// Proportions of common body styles on the road today. Generic shapes: no makes or badges.
-export const STYLES: CarStyle[] = [
-  { name: 'crossover SUV', L: 4.6, W: 1.88, r: 0.37, wheels: [0.95, 3.62], weight: 4,
-    top: [[0.04, 0.37], [0.0, 0.9], [0.08, 1.06], [1.6, 1.08], [3.2, 1.09], [3.5, 1.05], [4.3, 0.98], [4.56, 0.84], [4.6, 0.55], [4.52, 0.37]],
-    glass: [[0.14, 1.06], [0.22, 1.48], [0.46, 1.64], [1.6, 1.68], [2.55, 1.67], [2.8, 1.6], [3.32, 1.08]], headY: 0.88, tailY: 1.0 },
-  { name: 'sedan', L: 4.85, W: 1.84, r: 0.34, wheels: [0.98, 3.83], weight: 3,
-    top: [[0.03, 0.34], [0.0, 0.74], [0.08, 0.96], [0.9, 1.0], [2.2, 1.0], [3.25, 0.99], [3.5, 0.95], [4.45, 0.85], [4.81, 0.7], [4.85, 0.47], [4.76, 0.34]],
-    glass: [[0.86, 1.0], [1.4, 1.34], [1.95, 1.44], [2.7, 1.43], [3.0, 1.36], [3.5, 0.99]], headY: 0.78, tailY: 0.9 },
-  { name: 'EV fastback', L: 4.72, W: 1.86, r: 0.35, wheels: [0.92, 3.8], weight: 3,
-    top: [[0.03, 0.35], [0.0, 0.8], [0.06, 1.0], [0.4, 1.03], [2.0, 1.02], [3.3, 0.98], [4.35, 0.82], [4.68, 0.64], [4.72, 0.46], [4.62, 0.35]],
-    glass: [[0.36, 1.03], [1.2, 1.34], [2.0, 1.44], [2.55, 1.43], [2.95, 1.33], [3.42, 0.98]], headY: 0.76, tailY: 0.95 },
-  { name: 'pickup', L: 5.85, W: 2.02, r: 0.42, wheels: [1.25, 4.9], weight: 2,
-    top: [[0.02, 0.42], [0.0, 1.22], [1.2, 1.24], [2.3, 1.24], [2.34, 1.32], [3.2, 1.33], [4.1, 1.32], [5.5, 1.27], [5.8, 1.16], [5.85, 0.62], [5.74, 0.42]],
-    glass: [[2.36, 1.32], [2.44, 1.8], [2.6, 1.94], [3.4, 1.95], [3.6, 1.9], [4.15, 1.32]], headY: 1.05, tailY: 1.05 },
-];
-
-function extrudeProfile(points: P[], depth: number, bevel: number): ExtrudeGeometry {
-  const s = new Shape();
-  s.moveTo(points[0]![0], points[0]![1]);
-  s.splineThru(points.slice(1).map(([x, y]) => new Vector2(x, y)));
-  s.closePath();
-  return new ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: 3, curveSegments: 6, steps: 1 });
-}
-
-/** Body (with wheel arches), glass greenhouse and painted roof for one body style. */
-export function carGeometries(st: CarStyle) {
-  const s = new Shape();
-  s.moveTo(st.top[0]![0], st.top[0]![1]);
-  s.splineThru(st.top.slice(1).map(([x, y]) => new Vector2(x, y)));
-  const R = st.r + 0.07;
-  for (const wx of [...st.wheels].sort((a, b) => b - a)) { s.lineTo(wx + R, st.r); s.absarc(wx, st.r, R, 0, Math.PI, false); }
-  s.closePath();
-  // A deep rounded bevel gives the shoulders and sills their curve (tumblehome).
-  const bodyW = st.W - 0.4;
-  const body = new ExtrudeGeometry(s, { depth: bodyW, bevelEnabled: true, bevelThickness: 0.2, bevelSize: 0.1, bevelSegments: 4, curveSegments: 8, steps: 1 });
-  const glassW = st.W * 0.84;
-  const glass = extrudeProfile(st.glass, glassW, 0.06);
-  const maxY = Math.max(...st.glass.map((p) => p[1]));
-  const roofTop = st.glass.filter((p) => p[1] > maxY - 0.1);
-  const roofPts: P[] = [...roofTop.map(([x, y]) => [x, y + 0.025] as P), ...[...roofTop].reverse().map(([x, y]) => [x, y - 0.04] as P)];
-  const roof = extrudeProfile(roofPts, glassW + 0.04, 0.03);
-  const place = (g: BufferGeometry, w: number) => g.translate(-st.L / 2, 0, -w / 2).rotateY(-Math.PI / 2);
-  return { body: place(body, bodyW), glass: place(glass, glassW), roof: place(roof, glassW + 0.04) };
-}
-
-/** A five-spoke alloy wheel of radius 1, axis along x (scaled per car). */
-export function rimGeometry() {
-  const parts: BufferGeometry[] = [];
-  parts.push(new CylinderGeometry(0.66, 0.66, 0.05, 24, 1, true).rotateZ(Math.PI / 2)); // barrel lip
-  parts.push(new CylinderGeometry(0.16, 0.16, 0.12, 12).rotateZ(Math.PI / 2)); // hub
-  for (let i = 0; i < 5; i++) parts.push(new BoxGeometry(0.06, 0.55, 0.2).translate(0, 0.33, 0).rotateX((i / 5) * Math.PI * 2));
-  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!;
-}
-
-
 export interface Flyover { setWeather(enabled: boolean): void; setLocation(at: [number, number] | null): void; setActive(on: boolean): void; destroy(): void; /** testing: jump to a point in the loop (0–1) */ seek(u: number): void }
 
 export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: number; at: [number, number] | null; still: boolean; when?: Date }): Flyover | null {
   let renderer: WebGLRenderer;
   try { renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); } catch { return null; }
 
-  const scene=new Scene(), camera=new PerspectiveCamera(54.4,1,0.12,230);
+  const scene=new Scene(), camera=new PerspectiveCamera(54.4,1,0.12,380);
   const skyCanvas = document.createElement('canvas');
   skyCanvas.width = 768; skyCanvas.height = 960;
   const paintSky = skyPainter(skyCanvas);
@@ -98,11 +36,21 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
   scene.add(softbox);
   let active=true, destroyed=false, seconds=0, raf=0;
   const rand=rng(182), textures:Texture[]=[];
+  // Reveal one complete frame when the textures arrive, including on a cold start.
+  renderer.domElement.style.opacity='0';
+  renderer.domElement.style.transition=opts.still?'none':'opacity 0.45s';
+  let remaining=3;
+  const loaded=()=>{
+    if(destroyed) return;
+    if(--remaining===0) {
+      draw();
+      renderer.domElement.style.opacity='1';
+      last=performance.now();
+    }
+  };
   const loader=new TextureLoader();
   function load(name:string) {
-    const t=loader.load(new URL('./avenue/'+name,document.baseURI).href,()=>{
-      if(!destroyed && (opts.still||!active)) draw();
-    });
+    const t=loader.load(new URL('./avenue/'+name,document.baseURI).href,loaded,undefined,loaded);
     t.colorSpace=SRGBColorSpace;
     t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     textures.push(t);
@@ -160,11 +108,72 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
   const oneWay=sign('ONE WAY  →','#eeeae3','#17191a');
   const freight=sign('METRO  EXPRESS','#263d4d','#f7dfb2');
   const streets=['W 28 St','W 29 St','W 30 St','W 31 St'].map(t=>sign(t,'#155345','#f8f8f4'));
-  const iron='#303033', length=72, period=4*length;
+  const length=block, period=routeLength;
+  const iron='#303033';
+  const officeMap = new CanvasTexture(canvas(256,512,c=>{
+    const random = rng(81);
+    c.fillStyle='#adb5bd'; c.fillRect(0,0,256,512);
+    for(let y=0;y<32;y++) for(let x=0;x<12;x++) {
+      c.fillStyle=['#435466','#697c8a','#42566b','#8d9da8','#465a6b'][Math.floor(random()*5)]!;
+      c.fillRect(x*21.33+1,y*16+2,19,12);
+    }
+  }));
+  officeMap.colorSpace=SRGBColorSpace; officeMap.wrapS=officeMap.wrapT=RepeatWrapping;
+  textures.push(officeMap);
+  const windows = new CanvasTexture(canvas(256,512,c=>{
+    const random=rng(211);
+    c.fillStyle='#000'; c.fillRect(0,0,256,512);
+    for(let y=0;y<32;y++) for(let x=0;x<12;x++) if(random()<0.25) {
+      c.fillStyle=random()<0.5?'#f2c594':'#d8edff';
+      c.fillRect(x*21.33+2,y*16+3,16,9);
+    }
+  }));
+  windows.colorSpace=SRGBColorSpace; windows.wrapS=windows.wrapT=RepeatWrapping;
+  textures.push(windows);
+  const office=new MeshStandardMaterial({map:officeMap,vertexColors:true,roughness:0.38,metalness:0.19,
+    emissiveMap:windows,emissive:'#fff',emissiveIntensity:0});
+  // Let the distant skyline retain contrast as the foreground fades into haze.
+  // Fade its silhouette into the sky before the far plane, including roof detail.
+  office.transparent=true;
+  office.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `
+      float haze = smoothstep(20.0, 340.0, vFogDepth);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, haze);
+      gl_FragColor.a *= 1.0-smoothstep(245.0,336.0,vFogDepth);
+    `);
+  };
+  const rooftop=new MeshStandardMaterial({vertexColors:true,transparent:true});
+  rooftop.onBeforeCompile=office.onBeforeCompile;
+  function tower(x:number,z:number,w:number,d:number,h:number,tint:string,base=0) {
+    const g=new BoxGeometry(w,h,d);
+    const uv=g.attributes.uv!;
+    for(let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*w/20,uv.getY(i)*h/79);
+    part(office,g,x,base+h/2,z,tint);
+    box(x,base+h,z,w+0.3,0.57,d+0.3,'#999c9f',rooftop);
+    box(x,base+h+1,z,w*0.48,2.3,d*0.42,'#676a70',rooftop);
+  }
   const chunks:{index:number;meshes:Mesh[]}[]=[];
-  // Merge by material within each independently recycled block.
-  for(let b=0;b<4;b++) {
+  for(let b=0;b<period/length;b++) {
     part(street,panel(56,length,0,0,8,9).rotateX(-Math.PI/2),0,0,-36);
+    box(0,-0.21,-36,800,0.38,72,'#6d6b67');
+    // Extend the grid beyond both curbs for the overhead passes.
+    const cityRand=rng(7919+b*83);
+    for(const side of [-1,1]) for(let i=0;i<5;i++) for(let j=0;j<2;j++) {
+      const x=side*(54+i*33), z=-16-j*36;
+      const deep=b>=3&&b<=6;
+      const h=9+cityRand()*(deep?67:23)+i*4;
+      tower(x,z,20+cityRand()*6,24,h,['#c5c4c8','#efd8c6','#a9bac6','#d5cdbe'][Math.floor(cityRand()*4)]!);
+    }
+    avenue(b%4);
+    const meshes:Mesh[]=[];
+    for(const [mat,geos] of batches) {
+      const mesh=new Mesh(mergeGeometries(geos),mat);
+      scene.add(mesh); meshes.push(mesh);
+    }
+    chunks.push({index:b,meshes});
+    batches.clear();
+  }
+  function avenue(b:number) {
     for(const x of [-1.62,1.62]) for(let j=0;j<6;j++)
       part(worn,panel(0.12,3.3).rotateX(-Math.PI/2),x,0.012,-4-j*10);
     for(let i=-6;i<=6;i++) part(worn,panel(0.55,3.4).rotateX(-Math.PI/2),i*1.08,0.012,-60);
@@ -180,6 +189,17 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
         const extra=Math.floor(rand()*4), h=17+extra*3.8;
         const tint=['#ede7df','#d9d5cd','#f2efe9','#dedddb'][Math.floor(rand()*4)]!;
         box(side*17,h/2,z,12,h,w,['#784f40','#b7a892','#67463c','#9c8167'][id]!);
+        // Parapets, stair enclosures, vents and water tanks for the aerial passes.
+        box(side*17,h+0.04,z,11.8,0.14,w-0.12,'#706f6d');
+        box(side*17,h+0.28,z+w/2-0.09,12,0.5,0.18,'#938c83');
+        box(side*19,h+0.99,z-1.1,3.5,1.85,2.7,'#898078');
+        box(side*14.5,h+0.49,z+1.3,2.18,0.84,1.31,'#aba9a6');
+        for(const dz of [0.85,1.78]) part(matte,new CylinderGeometry(0.42,0.42,0.08,10),side*14.5,h+0.94,z+dz,'#434649');
+        if((j+b+side)%5===0) {
+          for(const offset of [-1,1]) box(side*17+offset,h+1.15,z,0.17,2.3,0.17,iron);
+          part(matte,new CylinderGeometry(1.48,1.48,2.9,16),side*17,h+3.5,z,'#715341');
+          part(matte,new CylinderGeometry(0.04,1.62,0.94,16),side*17,h+5.42,z,iron);
+        }
         if (j===0) {
           // Return the facade around the corner onto the cross street.
           part(stone,panel(11.98,h,id/4+0.001,0,0.248,1),side*17,h/2,0.018,tint);
@@ -249,151 +269,28 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
       part(freight,panel(1.86,0.41),x,2.43,z+2.405);
       part(shade,panel(4.4,10).rotateX(-Math.PI/2),x,0.02,z-1);
     }
-    const meshes:Mesh[]=[];
-    for(const [mat,geos] of batches) {
-      const mesh=new Mesh(mergeGeometries(geos),mat);
-      scene.add(mesh); meshes.push(mesh);
-    }
-    chunks.push({index:b,meshes});
-    batches.clear();
   }
-  const traffic:{x:number;start:number;lane:number}[]=[];
-  for(const s of [-1,1]) {
-    for(let i=0;i<18;i++) traffic.push({x:s*3.24,start:i*16+rand()*7,lane:s});
-    for(let b=0;b<4;b++) for(const d of [6,23,45,54]) {
-      if(Math.abs(d-(s===1?34+b*3:18+b*4))>7) traffic.push({x:s*5.96,start:b*length+d,lane:0});
-    }
-  }
-  const instances:InstancedMesh[]=[];
-  function fleet(g:BufferGeometry,m:Material) {
-    const mesh=new InstancedMesh(g,m,traffic.length);
-    mesh.frustumCulled=false;
-    instances.push(mesh); scene.add(mesh); return mesh;
-  }
-  const sedan=carGeometries(STYLES[1]!);
-  const body=fleet(sedan.body,new MeshStandardMaterial({roughness:0.38}));
-  const roof=fleet(sedan.roof,body.material);
-  fleet(sedan.glass,new MeshStandardMaterial({color:'#36434c',roughness:0.23}));
-  const wheelParts:BufferGeometry[]=[], lights:BufferGeometry[]=[], chrome:BufferGeometry[]=[];
-  const trim:BufferGeometry[]=[
-    new BoxGeometry(1.67,0.12,0.15).translate(0,0.34,-2.45),
-    new BoxGeometry(0.49,0.234,0.05).translate(0,0.52,-2.55),
-    new BoxGeometry(1.55,0.027,0.04).translate(0,0.7,-2.55),
-  ];
-  chrome.push(new BoxGeometry(1.54,0.027,0.06).translate(0,0.74,-2.56));
-  chrome.push(new CylinderGeometry(0.063,0.063,0.04,12).rotateX(Math.PI/2).translate(0,0.858,-2.557));
-  for(const s of [-1,1]) {
-    for(const z of [-1.475,1.405]) wheelParts.push(new CylinderGeometry(0.34,0.34,0.26,16).rotateZ(Math.PI/2).translate(0.8*s,0.34,z));
-    trim.push(new BoxGeometry(0.23,0.135,0.23).translate(0.99*s,1.06,0.72));
-    trim.push(new BoxGeometry(0.04,0.47,0.105).translate(0.823*s,1.21,-0.05));
-    for(const z of [-1.475,1.405]) chrome.push(new CylinderGeometry(0.204,0.204,0.04,12).rotateZ(Math.PI/2).translate(0.94*s,0.34,z));
-    trim.push(new BoxGeometry(0.51,0.165,0.16).translate(s*0.6,0.83,-2.484));
-    lights.push(new BoxGeometry(0.46,0.083,0.17).translate(s*0.6,0.85,-2.51));
-    lights.push(new BoxGeometry(0.16,0.04,0.04).translate(s*0.69,0.42,-2.53));
-    chrome.push(new BoxGeometry(0.17,0.028,0.08).translate(s*0.48,0.786,-2.545));
-  }
-  fleet(mergeGeometries(trim),new MeshStandardMaterial({color:'#222226'}));
-  fleet(mergeGeometries(chrome),new MeshStandardMaterial({color:'#bcbab4'}));
-  const cab=fleet(new BoxGeometry(0.73,0.255,0.36).translate(0,1.62,-0.36),new MeshStandardMaterial({color:'#27282b'}));
-  const cabLight=fleet(new BoxGeometry(0.55,0.145,0.38).translate(0,1.62,-0.36),new MeshBasicMaterial({color:'#ffefbb'}));
-  fleet(mergeGeometries(wheelParts),new MeshStandardMaterial({color:'#1a1919'}));
-  const tailLights = new MeshBasicMaterial();
-  fleet(mergeGeometries(lights),tailLights);
-  fleet(new BoxGeometry(0.44,0.185,0.05).translate(0,0.52,-2.576),new MeshBasicMaterial({color:'#e9c577'}));
-  fleet(new PlaneGeometry(3.6,7.3).rotateX(-Math.PI/2).translate(0,0.027,0),shade);
-  // The full sedan is only used inside the first 14 m. Share the geometry,
-  // environment and material batches across cars and all four wheel positions.
   const room = new RoomEnvironment(), pmrem = new PMREMGenerator(renderer);
   const reflections = pmrem.fromScene(room,0.04);
   room.dispose(); pmrem.dispose();
-  const detail = sedanModel();
-  function nearParts(group: typeof detail.body, capacity: number) {
-    return group.children.map(child => {
-      const source = child as Mesh;
-      const mesh = new InstancedMesh(source.geometry,source.material,capacity);
-      if (mesh.material instanceof MeshStandardMaterial) {
-        mesh.material.envMap = reflections.texture;
-        mesh.material.envMapIntensity = 0.42;
-      }
-      mesh.frustumCulled = false;
-      scene.add(mesh);
-      return mesh;
-    });
-  }
-  const closeBody = nearParts(detail.body,traffic.length);
-  const closeWheel = nearParts(detail.wheel,traffic.length*4);
-  const closeShade = new InstancedMesh(new PlaneGeometry(3.65,7.35).rotateX(-Math.PI/2).translate(0,0.028,0),shade,traffic.length);
-  closeShade.frustumCulled = false;
-  scene.add(closeShade);
-  closeBody.push(closeShade);
-  const local = new Matrix4(), spin = new Matrix4(), wheelMatrix = new Matrix4();
-  const paints=['#e6e3df','#e19a19','#343638','#abb0b2','#e69c10','#2d3a47','#663b38','#efebe7'];
-  const colors: Color[]=[];
-  const taxis = new Set<number>();
-  traffic.forEach((car,i)=>{
-    const id=Math.floor(rand()*paints.length);
-    if(id===1||id===4) taxis.add(i);
-    const color=new Color(paints[id]);
-    colors.push(color);
-  });
-  const matrix=new Matrix4();
-  const wrap=(value:number)=>((value%period)+period)%period;
-  const loop=48;
+  const traffic = createTraffic(scene,shade,reflections.texture,rng(914));
   function draw() {
-    const a=seconds*Math.PI*2/loop;
-    // Integrate the speed curve analytically. Mean 6 m/s, always forward.
-    const distance=period/(2*Math.PI)*(a+0.54*Math.sin(4*a)/4+0.27*Math.sin(7*a)/7);
-    const x=1.19*Math.sin(5*a)+0.36*Math.sin(9*a);
-    const drift=1.19*Math.cos(5*a)*5+0.36*Math.cos(9*a)*9;
-    camera.position.set(x,1.74+0.025*Math.sin(13*a),-distance);
-    camera.lookAt(x+drift*0.18,3.7,-distance-16);
-    camera.rotateZ(-0.012*Math.sin(5*a));
-    // Follow the vanishing point as the camera pans along the avenue.
-    sky.offset.x = drift * 0.18 / (16 * camera.aspect * 2 * Math.tan(camera.fov * Math.PI / 360));
+    const {x,height,d,pitch,yaw,bank} = flight(seconds);
+    camera.position.set(x,height,-d);
+    camera.rotation.set(pitch,-yaw,bank,'YXZ');
+    // Project the horizon upwards during climbs, so the sun stays in the sky.
+    const fov = 2*Math.tan(camera.fov*Math.PI/360);
+    sky.offset.set(Math.tan(yaw)/(camera.aspect*fov),(Math.tan(pitch)-0.115)/fov);
     for(const {index,meshes} of chunks) {
       const start=index*length;
-      const z=-start-period*Math.floor((distance-start-length-3)/period);
-      for(const mesh of meshes) mesh.position.z=z-period;
-    }
-    let visible=0, roofSigns=0, near=0, wheels=0;
-    traffic.forEach(({x,start,lane},i)=>{
-      const travel=lane===0 ? 0 : seconds*6+lane*8*Math.sin(3*a)+lane*3*Math.sin(6*a);
-      const z=10-wrap(start+travel-distance+10)-distance;
-      if(z+distance>3 || z+distance < -159) return;
-      matrix.makeRotationY(Math.PI).setPosition(x,0,z);
-      if(taxis.has(i)) {
-        cab.setMatrixAt(roofSigns,matrix);
-        cabLight.setMatrixAt(roofSigns++,matrix);
+      const depth=(start-d+period+150)%period-150;
+      for(const mesh of meshes) {
+        const skyline=mesh.material===office || mesh.material===rooftop;
+        mesh.visible=depth<=(skyline?345:220) && depth>=-length-Math.max(8,height);
+        mesh.position.z=-d-depth;
       }
-      if (z + distance > -14 && z + distance < 0.5) {
-        for (const mesh of closeBody) {
-          mesh.setMatrixAt(near,matrix);
-          if (mesh.material === detail.paint) mesh.setColorAt(near,colors[i]!);
-        }
-        for (const axle of axles) for (const side of [-1,1]) {
-          local.makeRotationY(side < 0 ? Math.PI : 0).setPosition(side*0.807,radius,axle);
-          spin.makeRotationX(side*travel/radius);
-          wheelMatrix.multiplyMatrices(matrix,local).multiply(spin);
-          for (const mesh of closeWheel) mesh.setMatrixAt(wheels,wheelMatrix);
-          wheels++;
-        }
-        near++;
-        return;
-      }
-      for(const mesh of instances) if(mesh!==cab && mesh!==cabLight) mesh.setMatrixAt(visible,matrix);
-      body.setColorAt(visible,colors[i]!); roof.setColorAt(visible,colors[i]!);
-      visible++;
-    });
-    for(const batch of [closeBody,closeWheel]) for(const mesh of batch) {
-      mesh.count = batch === closeBody ? near : wheels;
-      mesh.instanceMatrix.needsUpdate = true;
-      if(mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
-    for(const mesh of instances) {
-      mesh.count=mesh===cab||mesh===cabLight ? roofSigns : visible;
-      mesh.instanceMatrix.needsUpdate=true;
-      if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
-    }
+    traffic.draw(seconds,d,camera,fog.far);
     renderer.render(scene,camera);
   }
   let live = opts.live === true;
@@ -405,7 +302,7 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
     const { day, palette, cover } = paintSky(opts.when ?? new Date(), location, opts.cover ?? weather.cover(), camera.aspect);
     sky.needsUpdate = true;
     fog.color.set(palette.fog).lerp(new Color(palette.sky),0.20 + palette.glow*0.35).lerp(new Color('#bbc2ca'), cover * day * 0.65);
-    fog.far = 205 - cover * 48;
+    fog.far = 176 - cover * 27;
     ambient.color.set('#98b4ed').lerp(new Color('#fffefa'), day);
     ambient.intensity = 0.84 + 1.53*day;
     softbox.color.set('#fffdf7').lerp(new Color('#ffb373'), palette.glow*(1-cover));
@@ -413,15 +310,12 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
     street.color.set('#747d8e').lerp(new Color('#fffefa'),day*(1-cover*0.16));
     stone.color.set('#7582a4').lerp(new Color('#ffffff'),day*(1-cover*0.1));
     crowd.color.copy(stone.color);
-    for (const mesh of [...closeBody,...closeWheel]) {
-      if (mesh.material instanceof MeshStandardMaterial) mesh.material.envMapIntensity = 0.12+0.36*day;
-    }
-    detail.red.color.set('#ff493a').lerp(new Color('#e41a10'),day);
-    tailLights.color.set('#ff3324').lerp(new Color('#be271b'),day);
+    traffic.light(day);
+    office.emissiveIntensity=0.67*(1-day);
     if (opts.still) draw();
   }
   const clock = opts.when ? undefined : setInterval(refreshSky, 60_000);
-  let ratio=Math.min(devicePixelRatio,1.75);
+  const ratio=Math.min(devicePixelRatio,1.5);
   function resize() {
     const w=host.clientWidth,h=host.clientHeight;
     if(!w||!h) return;
@@ -431,14 +325,13 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
   }
   const observer=new ResizeObserver(resize);
   observer.observe(host); resize();
-  let last=performance.now(), slow=0;
+  let last=performance.now();
   function frame(now:number) {
     if(!active||destroyed) return;
-    const dt=Math.max(0,Math.min(0.1,(now-last)/1000));
-    last=now; seconds=(seconds+dt)%loop;
+    if(remaining>0) {raf=requestAnimationFrame(frame); return;}
+    const dt=Math.max(0,Math.min(0.25,(now-last)/1000));
+    last=now; seconds=(seconds+dt)%duration;
     draw();
-    slow=dt>1/31 ? slow+1 : Math.max(0,slow-1);
-    if(slow>45 && ratio>0.9) {ratio=Math.max(0.9,ratio-0.25); resize(); slow=0;}
     raf=requestAnimationFrame(frame);
   }
   draw();
@@ -454,7 +347,7 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
       if (!at) weather.update(null);
       refreshSky();
     },
-    seek(u) { seconds=u*loop; draw(); },
+    seek(u) { seconds=u*duration; draw(); },
     setActive(on) {
       if(active===on) return;
       active=on; cancelAnimationFrame(raf);

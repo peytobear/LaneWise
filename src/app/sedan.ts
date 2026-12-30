@@ -43,7 +43,8 @@ function batches() {
   const map=new Map<Material,BufferGeometry[]>();
   function add(mat:Material,g:BufferGeometry,x=0,y=0,z=0) {
     if(!map.has(mat)) map.set(mat,[]);
-    const part=g.index ? g.toNonIndexed() : g;
+    const part=g;
+    if (!part.index) part.setIndex(Array.from({length:part.attributes.position!.count},(_,i)=>i));
     part.deleteAttribute('uv');
     map.get(mat)!.push(part.translate(x,y,z));
   }
@@ -59,12 +60,19 @@ function batches() {
   return {add,finish};
 }
 
-export function sedanModel(studio=false) {
+export const vehicleTypes = ['sedan','suv','pickup','sport','taxi','borough'] as const;
+export type VehicleType = typeof vehicleTypes[number];
+
+export function sedanModel(studio=false, type:VehicleType='sedan') {
+  const pickup = type==='pickup', sport = type==='sport';
+  const suv = type==='suv' || type==='borough';
+  const scale = pickup ? V(1.10,1.15,1.15) : suv ? V(1.045,1.064,1.064)
+    : sport ? V(1.04,0.933,0.933) : V(1,1,1);
   const {add,finish}=batches();
   const round = (w:number,h:number,d:number,r:number,detail=1) =>
     studio ? new RoundedBoxGeometry(w,h,d,detail,r) : new BoxGeometry(w,h,d);
   const rail = (points:Vector3[],r:number,n=16) =>
-    new TubeGeometry(new CatmullRomCurve3(points),studio?n:Math.max(3,Math.floor(n*0.48)),r,studio?6:3,false);
+    new TubeGeometry(new CatmullRomCurve3(points),studio?n:Math.max(2,Math.floor(n*0.28)),r,studio?6:3,false);
   const paint=new MeshPhysicalMaterial({color:'#ffffff',metalness:0.52,roughness:0.255,
     clearcoat:1,clearcoatRoughness:0.105,side:DoubleSide});
   const glass=new MeshPhysicalMaterial({color:'#101a23',roughness:0.105,metalness:0.32,
@@ -77,7 +85,7 @@ export function sedanModel(studio=false) {
   const redGlass=new MeshPhysicalMaterial({color:'#840914',clearcoat:1,roughness:0.21});
   const lens=new MeshPhysicalMaterial({color:'#d7eaff',ior:1.52,roughness:0.045,thickness:0.016,
     transmission:studio?0.97:0,transparent:!studio,opacity:studio?1:0.16,depthWrite:false});
-  const n=studio?120:30;
+  const n=studio?120:16;
   const half=2.425;
   const crease=studio?0.004:0.007;
   const width=(z:number)=>0.925+0.026*Math.exp(-sq((Math.abs(z)-1.45)/0.54))-0.093*ease((Math.abs(z)-1.92)/0.505);
@@ -95,17 +103,24 @@ export function sedanModel(studio=false) {
   };
   add(trim,round(1.46,0.125,4.34,0.05),0,0.246,0);
   for(const side of [-1,1]) {
-    add(paint,patch(studio?24:10,n,(u,v)=>crown(side,mix(-half,half,v),u)));
-    const edges=[-half,-1.14,-0.215,0.993,half];
+    const deckStart=pickup ? -0.76 : -half;
+    add(paint,patch(studio?24:6,n,(u,v)=>crown(side,mix(deckStart,half,v),u)));
+    if(pickup) {
+      add(paint,patch(5,12,(u,v)=>crown(side,mix(-half,deckStart,v),0.84+u*0.16)));
+      add(trim,round(0.065,0.055,1.52,0.017),side*0.794,1.025,-1.52);
+      add(trim,new BoxGeometry(0.048,0.4,1.56),side*0.771,0.818,-1.55);
+      add(trim,new BoxGeometry(0.022,0.65,0.014),side*0.931,0.604,-0.775);
+    }
+    const edges=pickup?[-half,-0.76,-0.041,0.993,half]:[-half,-1.14,-0.215,0.993,half];
     // Individually tessellated doors, with inset dark backing and rolled edges.
     const boundary=(i:number,v:number)=>edges[i]!+
-      (i===1?0.235*ease(v*1.6):i===2?0.025*v:i===3?-0.029*v:0);
+      (i===1&&!pickup?0.235*ease(v*1.6):i===2?0.025*v:i===3?-0.029*v:0);
     for(let i=0;i<4;i++) {
-      const at=(u:number,v:number)=>flank(side,mix(boundary(i,v)+(i?crease:0),
-        boundary(i+1,v)-(i<3?crease:0),u),v);
-      add(paint,patch(i===0||i===3?n:Math.ceil(n/4),studio?28:12,at));
-      if(i>0) {
-        add(trim,patch(2,24,(u,v)=>flank(side,boundary(i,v)+(2*u-1)*crease*1.4,v)));
+      const at=(u:number,v:number)=>flank(side,mix(boundary(i,v)+(i && !(sport&&i===2)?crease:0),
+        boundary(i+1,v)-(i<3 && !(sport&&i===1)?crease:0),u),v);
+      add(paint,patch(i===0||i===3?n:Math.ceil(n/4),studio?28:5,at));
+      if(i>0 && !(sport && i===2)) {
+        add(trim,patch(studio?2:1,studio?24:5,(u,v)=>flank(side,boundary(i,v)+(2*u-1)*crease*1.4,v)));
         add(paint,rail(sample(22,v=>at(0,v)),crease*0.44,24));
       }
     }
@@ -113,17 +128,17 @@ export function sedanModel(studio=false) {
       const lip=sample(40,t=>flank(side,a-0.414*Math.cos(t*Math.PI),1));
       add(trim,rail(lip,0.015,42));
       if(studio) add(paint,rail(lip.map(p=>p.clone().add(V(side*0.004,0.016,0))),0.011,42));
-      add(trim,disk(0.38,0.06,studio?48:16),side*0.624,radius+0.033,a);
-      add(trim,new CylinderGeometry(0.383,0.383,0.312,studio?48:16,1,true,-0.35,Math.PI+0.7).rotateZ(Math.PI/2),side*0.766,radius,a);
+      add(trim,disk(0.38,0.06,studio?48:10),side*0.624,radius+0.033,a);
+      add(trim,new CylinderGeometry(0.383,0.383,0.312,studio?48:10,1,true,-0.35,Math.PI+0.7).rotateZ(Math.PI/2),side*0.766,radius,a);
     }
     add(trim,round(0.096,0.087,2.035,0.028),side*0.883,0.195,0);
     add(alloy,round(0.014,0.016,1.94,0.006),side*0.93,0.214,0);
-    for(const z of [-0.91,0.025]) {
+    for(const z of sport?[-0.823]:pickup?[-0.57,0.114]:[-0.91,0.025]) {
       const p=flank(side,z,0.163);
       add(trim,round(0.032,0.049,0.204,0.015),p.x,p.y,z);
       add(paint,round(0.048,0.033,0.177,0.014),p.x+side*0.012,p.y+0.004,z);
     }
-    for(const sign of [-1,1]) {
+    for(const sign of (pickup||suv ? [1] : [-1,1])) {
       const gap=sample(28,t=>crown(side,sign*mix(sign>0?0.98:1.52,half,t),0.83-0.12*t));
       add(trim,rail(gap,crease,30));
       add(trim,rail(sample(22,t=>flank(side,sign*mix(1.875,half,t),0.53-0.13*t)),crease,22));
@@ -131,33 +146,81 @@ export function sedanModel(studio=false) {
   }
 
   // A continuous bowed canopy. The glass narrows toward the roof rail.
-  const roofY=(z:number)=>1.467-0.094*sq(z+0.24)-0.30*ease((z-0.18)/1.03)-0.222*ease((-z-0.66)/1.08);
+  const roofY=(z:number)=>suv
+    ? 1.685-0.041*sq(z+0.56)-0.56*ease((-z-1.83)/0.43)-0.615*ease((z-0.36)/0.9)
+    : pickup ? 1.632-0.03*sq(z)-0.62*ease((-z-0.59)/0.17)-0.614*ease((z-0.43)/0.84)
+    : sport ? 1.351-0.11*sq(z+0.22)-0.218*ease((z-0.04)/1.11)-0.15*ease((-z-0.57)/1.04)
+    : 1.467-0.094*sq(z+0.24)-0.30*ease((z-0.18)/1.03)-0.222*ease((-z-0.66)/1.08);
   const belt=(z:number)=>top(z)-0.039;
   const railW=(z:number)=>0.865-0.164*clamp((roofY(z)-belt(z))/0.39);
   const roof=(z:number,t:number)=>V(railW(z)*t,roofY(z)-0.062*t*t,z);
   const windowAt=(s:number,z:number,v:number)=>V(s*mix(0.868,railW(z),v),
     mix(belt(z)-0.025,roofY(z)-0.062,v),z);
-  const rear=-1.54, front=1.19;
-  const roofStart=-0.815, roofEnd=0.275;
+  const rear=suv?-2.26:pickup?-0.76:-1.54, front=suv||pickup?1.26:sport?1.12:1.19;
+  const roofStart=suv?-1.85:pickup?-0.59:-0.815, roofEnd=sport?0.109:pickup||suv?0.412:0.275;
   for(const [a,b,mat] of [[rear,roofStart,glass],[roofStart,roofEnd,paint],[roofEnd,front,glass]] as const) {
-    add(mat,patch(studio?32:12,studio?32:14,(u,v)=>roof(mix(a,b,v),2*u-1)));
+    add(mat,patch(studio?32:6,studio?32:6,(u,v)=>roof(mix(a,b,v),2*u-1)));
     add(trim,rail(sample(18,u=>roof(a,2*u-1)),crease,20));
   }
   for(const side of [-1,1]) {
-    add(glass,patch(n,6,(u,v)=>windowAt(side,mix(rear,front,u),v)));
+    add(glass,patch(n,studio?6:1,(u,v)=>windowAt(side,mix(rear,front,u),v)));
     const border=sample(38,t=>roof(mix(rear,front,t),side));
     add(paint,rail(border,0.033,40));
     add(alloy,rail(border.map(p=>p.clone().add(V(side*0.021,-0.027,0))),0.009,40));
     add(trim,rail(sample(24,t=>windowAt(side,mix(rear,front,t),0.045)),0.024,26));
     add(alloy,rail(sample(24,t=>V(0.88*side,belt(mix(rear,front,t)),mix(rear,front,t))),0.009,26));
-    for(const [z,w,tilt,mat] of [[-0.215,0.112,0.054,trim],[-1.13,0.105,0.206,paint],[0.98,0.066,-0.36,paint]] as const) {
-      add(mat,patch(3,12,(u,v)=>windowAt(side,z+(u-0.5)*w+v*tilt,v).add(V(side*0.008,0,0))));
+    const pillars:[number,number,number,Material][] = [[0.98,0.066,-0.36,paint]];
+    if(!sport) pillars.push([pickup?-0.041:-0.215,0.112,0.054,trim]);
+    if(!pickup) pillars.push([-1.13,0.105,0.206,paint]);
+    if(suv) pillars.push([-1.93,0.146,0.07,paint]);
+    for(const [z,w,tilt,mat] of pillars) {
+      add(mat,patch(studio?3:1,studio?12:3,(u,v)=>windowAt(side,z+(u-0.5)*w+v*tilt,v).add(V(side*0.008,0,0))));
     }
-    add(paint,patch(18,8,(u,v)=>windowAt(side,mix(rear,-1.12+0.19*v,u),v).add(V(side*0.006,0,0))));
+    const pillar=suv?-1.93:pickup?-0.66:-1.12;
+    add(paint,patch(studio?10:3,studio?5:3,(u,v)=>windowAt(side,mix(rear,pillar+(suv?0.07:pickup?0.09:0.19)*v,u),v).add(V(side*0.006,0,0))));
+    if(suv) {
+      add(trim,rail(sample(12,t=>roof(mix(-1.74,0.2,t),side*0.81).add(V(0,0.051,0))),0.028,14));
+      add(trim,round(0.14,0.06,1.98,0.021),side*0.944,0.219,0);
+      const pillarLamp=sample(10,t=>roof(mix(-2.25,-2.049,t),side).add(V(0,0,-0.018)));
+      add(redGlass,rail(pillarLamp,0.046,12));
+      add(red,rail(pillarLamp.map(p=>p.clone().add(V(0,0,-0.041))),0.013,12));
+    }
+    if(sport) {
+      add(trim,round(0.042,0.156,0.131,0.02),side*0.94,0.455,-0.849);
+      add(trim,round(0.05,0.093,0.077,0.016),side*0.53,1.105,-2.157);
+    }
     add(trim,rail([V(side*0.842,1.003,0.78),V(side*0.917,1.035,0.75),V(side*1.01,1.061,0.72)],0.028,8));
     add(trim,round(0.218,0.105,0.143,0.049,2),side*1.018,1.089,0.737);
     add(paint,round(0.219,0.081,0.137,0.036,2),side*1.018,1.112,0.744);
     add(glass,round(0.175,0.071,0.014,0.006),side*1.018,1.095,0.668);
+  }
+  if(pickup) {
+    add(trim,new BoxGeometry(1.56,0.052,1.63),0,0.647,-1.561);
+    for(let i=-6;i<=6;i++) add(rubber,new BoxGeometry(0.041,0.025,1.48),i*0.114,0.681,-1.55);
+    add(trim,new BoxGeometry(1.575,0.39,0.054),0,0.824,-0.782);
+    add(paint,round(1.58,0.394,0.108,0.03),0,0.835,-2.34);
+    add(trim,round(0.349,0.059,0.032,0.014),0,0.943,-2.462);
+    add(alloy,round(1.76,0.113,0.19,0.04),0,0.322,-2.378);
+    add(trim,round(1.16,0.326,0.08,0.034),0,0.58,2.428);
+    for(let i=-3;i<=3;i++) add(alloy,new BoxGeometry(0.042,0.27,0.022),i*0.146,0.58,2.476);
+  }
+  if(sport) {
+    add(trim,round(1.63,0.043,0.218,0.021),0,1.164,-2.157);
+    add(red,round(1.09,0.023,0.026,0.011),0,0.877,-2.469);
+    add(trim,round(1.72,0.049,0.28,0.024),0,0.195,2.316);
+  }
+  if(suv) add(paint,round(1.55,0.066,0.272,0.032),0,1.585,-1.942);
+  if(type==='taxi'||type==='borough') {
+    const h=suv?1.673:1.46, w=suv?0.84:0.625;
+    add(trim,round(w,0.236,0.38,0.043),0,h+0.101,-0.299);
+    add(white,round(w-0.062,0.146,0.391,0.018),0,h+0.107,-0.299);
+    for(const s of [-1,1]) {
+      if(suv) add(alloy,round(0.029,0.071,1.94,0.01),s*0.932,0.51,0);
+      else for(let k=0;k<16;k++) add(trim,new BoxGeometry(0.027,0.055,0.058),s*0.931,0.485+0.055*(k%2),-0.914+0.116*k);
+      add(trim,disk(0.114,0.031,studio?24:10),s*0.929,0.703,0.494);
+      add(white,new BoxGeometry(0.014,0.116,0.028),s*0.947,0.691,0.494);
+      add(white,new BoxGeometry(0.014,0.027,0.125),s*0.947,0.757,0.494);
+    }
   }
   for(const s of [-1,1]) {
     const z=s*half;
@@ -168,11 +231,11 @@ export function sedanModel(studio=false) {
       p.x*=1-0.048*ease((v-0.68)*3);
       return p;
     };
-    add(paint,patch(48,14,(u,v)=>face(2*u-1,v)));
+    add(paint,patch(studio?48:10,studio?14:5,(u,v)=>face(2*u-1,v)));
     add(trim,rail(sample(44,u=>face(2*u-1,0.4)),crease,46));
     add(trim,rail(sample(44,u=>face(2*u-1,0.94)),0.025,46));
     for(const side of [-1,1]) {
-      add(paint,patch(4,16,(u,v)=>flank(side,z,v).lerp(face(side,v),u)));
+      add(paint,patch(studio?4:1,studio?16:4,(u,v)=>flank(side,z,v).lerp(face(side,v),u)));
       add(trim,rail(sample(5,t=>flank(side,z,0.4).lerp(face(side,0.4),t)),crease,6));
       add(trim,rail(sample(16,t=>face(side*mix(0.71,0.83,t),0.4*t)),crease,16));
     }
@@ -201,8 +264,8 @@ export function sedanModel(studio=false) {
     light(lens,round(0.488,0.137,0.061,0.03,2),0.585,0.691,0.036,1);
     for(let j=0;j<3;j++) {
       const x=0.49+0.104*j, z=0.032;
-      light(alloy,new TorusGeometry(0.033,0.005,6,20),x,0.68,z,1);
-      light(white,new CylinderGeometry(0.025,0.025,0.016,18).rotateX(Math.PI/2),x,0.68,z,1);
+      if(studio) light(alloy,new TorusGeometry(0.033,0.005,6,20),x,0.68,z,1);
+      light(white,new CylinderGeometry(0.025,0.025,0.016,studio?18:6).rotateX(Math.PI/2),x,0.68,z,1);
       if(studio) light(lens,new SphereGeometry(0.03,24,12).scale(1,1,0.62),x,0.68,z+0.006,1);
     }
     light(white,round(0.41,0.012,0.012,0.005),0.587,0.739,0.034,1);
@@ -215,20 +278,20 @@ export function sedanModel(studio=false) {
     light(redGlass,round(0.165,0.033,0.058,0.016),0.676,0.44,-0.014,-1);
   }
   for(const s of [-1,1]) {
-    add(trim,rail(sample(20,t=>crown(s,mix(-1.14,-1.136,t),1-0.062*t)),crease));
-    add(trim,rail(sample(20,t=>crown(s,-0.215,1-0.062*t)),crease));
+    add(trim,rail(sample(20,t=>crown(s,pickup?-0.76:-1.14,1-0.062*t)),crease));
+    if(!sport) add(trim,rail(sample(20,t=>crown(s,pickup?-0.041:-0.215,1-0.062*t)),crease));
     add(trim,rail(sample(20,t=>crown(s,0.993,1-0.12*t)),crease));
   }
   add(trim,round(0.464,0.201,0.054,0.022),0,0.599,-2.463);
   const plate=new MeshBasicMaterial({color:'#edcb78'});
   add(plate,round(0.378,0.161,0.018,0.008),0,0.599,-2.498);
   add(alloy,round(0.406,0.019,0.028,0.009),0,0.73,-2.47);
-  add(alloy,disk(0.046,0.026,24).rotateY(Math.PI/2),0,0.885,-2.453);
-  add(trim,disk(0.033,0.027,24).rotateY(Math.PI/2),0,0.885,-2.456);
-  add(red,round(0.38,0.016,0.022,0.007),0,1.159,-1.278);
+  add(alloy,disk(0.046,0.026,studio?24:8).rotateY(Math.PI/2),0,0.885,-2.453);
+  if(studio) add(trim,disk(0.033,0.027,24).rotateY(Math.PI/2),0,0.885,-2.456);
+  if(!pickup&&!suv&&!sport) add(red,round(0.38,0.016,0.022,0.007),0,1.159,-1.278);
 
   // One spinning assembly per wheel. Local +X faces outboard.
-  const wheels=batches(), put=wheels.add, sides=studio?96:20;
+  const wheels=batches(), put=wheels.add, sides=studio?96:12;
   const tread:number[][]=[];
   if(studio) for(const x of [-0.071,-0.027,0.016,0.063])
     tread.push([radius,x-0.005],[0.343,x-0.003],[0.343,x+0.003],[radius,x+0.005]);
@@ -237,11 +300,12 @@ export function sedanModel(studio=false) {
     [radius,-0.079],...tread,[radius,0.075],[0.35,0.099],[0.342,0.115],[0.313,0.126],
     [0.271,0.128],[0.238,0.115],[0.233,0.106],
   ];
-  put(rubber,new LatheGeometry(profile.map(([r,x])=>new Vector2(r,x)),sides).rotateZ(-Math.PI/2));
+  put(rubber,new LatheGeometry((studio?profile:[[0.229,-0.11],[radius,-0.11],[radius,0.11],[0.229,0.11]]).map(([r,x])=>new Vector2(r,x)),sides).rotateZ(-Math.PI/2));
   put(trim,disk(0.234,0.09,sides),-0.054);
-  put(alloy,ring(0.231,0.009,sides),0.114);
+  if(studio) put(alloy,ring(0.231,0.009,sides),0.114);
+  else put(alloy,new CylinderGeometry(0.231,0.231,0.018,sides,1,true).rotateZ(Math.PI/2),0.106);
   put(alloy,disk(0.055,0.031,sides),0.094);
-  put(trim,disk(0.031,0.012,24),0.108);
+  if(studio) put(trim,disk(0.031,0.012,24),0.108);
   const steel=new MeshStandardMaterial({color:'#73767a',metalness:0.65,roughness:0.42});
   if(studio) {
     const rotor=new Shape();
@@ -254,7 +318,7 @@ export function sedanModel(studio=false) {
     }
     put(steel,new ExtrudeGeometry(rotor,{depth:0.022,curveSegments:8,bevelSize:0.0004,bevelThickness:0.0004,bevelSegments:1}).rotateY(Math.PI/2),0.034);
   } else put(steel,disk(0.191,0.022,sides),0.045);
-  put(trim,disk(0.081,0.03,sides),0.045);
+  if(studio) put(trim,disk(0.081,0.03,sides),0.045);
   for(let i=0;i<5;i++) {
     const a=tau*i/5;
     for(const s of [-1,1]) {
@@ -275,11 +339,12 @@ export function sedanModel(studio=false) {
     for(const a of axles) for(const s of [-1,1])
       add(redGlass,round(0.039,0.185,0.068,0.019),s*0.876,radius,a-0.145);
   }
-  return {body:finish(),wheel:wheels.finish(),paint,red};
+  return {body:finish(),wheel:wheels.finish(),paint,red,scale};
 }
 
-export function displaySedan(color:string) {
-  const car=sedanModel(true);
+export function displaySedan(color:string,type:VehicleType="sedan") {
+  const car=sedanModel(true,type);
+  car.body.scale.copy(car.scale);
   car.paint.color.set(color);
   for(const a of axles) for(const side of [-1,1]) {
     const wheel=car.wheel.clone();
