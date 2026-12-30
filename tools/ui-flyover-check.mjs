@@ -6,16 +6,18 @@ const out = process.argv[2] ?? 'shots'; mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const errs = [];
-for (const scheme of ['light', 'dark']) {
+const when = { light: null, dark: null, golden: '2026-12-29T23:40:00Z', night: '2026-12-30T05:00:00Z' };
+for (const scheme of (process.argv[3] ?? 'light,dark,golden,night').split(',')) {
   const p = await b.newPage();
   p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-  await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
+  await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme === 'dark' ? 'dark' : 'light' }]);
   const t0 = Date.now();
   await p.goto('http://127.0.0.1:5173/', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => document.querySelector('#road-scene.ready canvas'), { timeout: 30000 });
   console.log(scheme, 'flyover ready after', Date.now() - t0, 'ms');
-  const stops = scheme === 'light' ? [0, 0.08, 0.17, 0.24, 0.33, 0.43, 0.55, 0.66, 0.74, 0.86] : [0.05, 0.24, 0.66];
+  if (when[scheme]) { await p.evaluate((iso) => window.lanewise.flyAt(iso), when[scheme]); await sleep(500); }
+  const stops = scheme !== 'dark' ? [0, 0.08, 0.17, 0.24, 0.33, 0.43, 0.55, 0.66, 0.74, 0.86] : [0.05, 0.24, 0.66];
   for (const u of stops) {
     await p.evaluate((u) => window.lanewise.flySeek(u), u);
     await sleep(250);

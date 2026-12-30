@@ -617,6 +617,12 @@ Object.assign(window, { lanewise: {
   openDemo, startDrive,
   /** Testing: jump the main-page flyover to a point in its loop (0–1). */
   flySeek: (u: number) => flyover?.seek(u),
+  /** Testing: rebuild the flyover as it would look at this time, here. */
+  flyAt: async (iso: string, lon = -122.2, lat = 47.6) => {
+    const { mountFlyover } = await import('./flyover');
+    flyover?.destroy();
+    flyover = mountFlyover(flyHost, { dark: false, at: [lon, lat], still: false, when: new Date(iso) });
+  },
   /** Testing: show the sky as it would be at this time. */
   skyAt: (iso: string) => { mapView.skyTime = new Date(iso); mapView.sky = null; mapView.updateSky(); },
 } });
