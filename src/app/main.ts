@@ -17,7 +17,8 @@ import { NavSession, type NavUpdate } from './nav';
 import { addRecent, clearLastLocation, loadLastLocation, loadPlaces, loadSettings, resolveUnits, saveLastLocation, saveSettings, savePlaces, type Settings } from './store';
 import { Voice } from './voice';
 import { isNativeApp, keepScreenOn, watchLocation } from './native';
-import { mountRoadScene, playIntro } from './scene';
+import { playIntro } from './scene';
+import type { Flyover } from './flyover';
 import { closeMenus, handoff, initSegmented, openMenu, showSkeleton, type MenuItem } from './motion';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -583,7 +584,24 @@ $('provider-info').textContent = `Routing: ${routing.attribution}. Search: ${geo
 // ---- Boot -------------------------------------------------------------------------------
 renderQuick();
 renderFrom();
-mountRoadScene($('road-scene'));
+// 3D highway flyover behind the main page. Three.js is large, so it loads after the page
+// is up; it fades in when ready and only animates while the main page is showing.
+let flyover: Flyover | null = null;
+const flyHost = $('road-scene');
+const flyActive = () => !document.hidden && !$('screen-search').hidden && !$('screen-search').classList.contains('searching');
+setTimeout(() => {
+  void import('./flyover').then(({ mountFlyover }) => {
+    flyover = mountFlyover(flyHost, {
+      dark: document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches),
+      at: loadLastLocation(),
+      still: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    });
+    if (flyover) { flyHost.classList.add('ready'); flyover.setActive(flyActive()); }
+  }).catch(() => {});
+}, 700);
+const syncFlyover = () => flyover?.setActive(flyActive());
+document.addEventListener('visibilitychange', syncFlyover);
+new MutationObserver(syncFlyover).observe($('screen-search'), { attributes: true, attributeFilter: ['hidden', 'class'] });
 show('search');
 // Opening animation: the search box, settings button and From button fly in and land.
 playIntro([
@@ -597,6 +615,8 @@ if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) naviga
 // Exposed for the simulator page and debugging in the console.
 Object.assign(window, { lanewise: {
   openDemo, startDrive,
+  /** Testing: jump the main-page flyover to a point in its loop (0–1). */
+  flySeek: (u: number) => flyover?.seek(u),
   /** Testing: show the sky as it would be at this time. */
   skyAt: (iso: string) => { mapView.skyTime = new Date(iso); mapView.sky = null; mapView.updateSky(); },
 } });

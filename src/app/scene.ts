@@ -1,48 +1,8 @@
-// The main page's decoration: a little road at the bottom with grey line-drawn cars driving
-// both ways, and the opening animation where the search box, settings button and "From"
-// button fly in and kick up some dirt when they land. Purely visual: hidden from screen
-// readers, and turned off (cars parked, no fly-in) under "Reduce Motion".
+// The main page's opening animation: the search box, settings button and "From" button fly
+// in and kick up some dirt when they land. Hidden from screen readers, off under Reduce Motion.
+// (The 3D highway flyover behind the page lives in flyover.ts.)
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// ---- Cars ---------------------------------------------------------------------------------
-// Side views facing right, drawn in a 120×48 box. Wheels are separate so they can spin.
-const wheel = (cx: number) =>
-  `<g class="wheel"><circle cx="${cx}" cy="38" r="7.5"/><path d="M${cx - 7.5} 38 H${cx + 7.5} M${cx} 30.5 V45.5"/></g>`;
-
-const CARS = {
-  sedan: `<path class="body" d="M6 35 V28 Q7 24 16 23 L32 21.5 L44 12 Q48 9 56 9 H78 Q86 9 92 15 L99 21.5 L110 23.5 Q116 25 116 30 V35 Z
-      M47 20.5 L55 13 H68 V20.5 Z M72 20.5 V13 H80 Q85 13 89 17 L92 20.5 Z"/>${wheel(30)}${wheel(94)}`,
-  hatch: `<path class="body" d="M8 35 V27 Q9 23 18 22 L36 20 L50 10 Q54 8 62 8 H86 Q94 8 98 14 L104 22 Q110 24 110 29 V35 Z
-      M52 19 L60 12 H74 V19 Z M78 19 V12 H86 Q91 12 94 15 L97 19 Z"/>${wheel(30)}${wheel(90)}`,
-  truck: `<path class="body" d="M4 35 V22 H62 V8 H88 Q94 8 98 14 L104 22 L113 24 Q117 25 117 30 V35 Z
-      M66 20 V12 H86 Q90 12 93 16 L96 20 Z M10 22 V27 H58 V22"/>${wheel(26)}${wheel(98)}`,
-  van: `<path class="body" d="M6 35 V12 Q6 6 14 6 H84 Q92 6 97 13 L106 23 Q114 25 114 30 V35 Z
-      M14 12 H34 V21 H14 Z M40 12 H62 V21 H40 Z M68 12 H84 Q88 12 91 16 L95 21 H68 Z"/>${wheel(28)}${wheel(92)}`,
-};
-type CarKind = keyof typeof CARS;
-
-const carSvg = (kind: CarKind) =>
-  `<svg class="car-svg" viewBox="0 0 120 48" aria-hidden="true">${CARS[kind]}</svg>`;
-
-/** Lanes: top one drives right, bottom one drives left. Same speed within a lane keeps the gaps. */
-const LANES: { dir: 'right' | 'left'; seconds: number; cars: CarKind[] }[] = [
-  { dir: 'right', seconds: 15, cars: ['sedan', 'truck', 'hatch'] },
-  { dir: 'left', seconds: 12, cars: ['van', 'sedan'] },
-];
-
-export function mountRoadScene(host: HTMLElement) {
-  const lanes = LANES.map((lane, li) => {
-    const cars = lane.cars.map((kind, i) => {
-      const delay = -(lane.seconds / lane.cars.length) * i - li * 2.3;
-      return `<div class="car drive-${lane.dir}" style="--dur:${lane.seconds}s;--delay:${delay.toFixed(2)}s">${carSvg(kind)}</div>`;
-    }).join('');
-    return `<div class="scene-lane lane-${lane.dir}">${cars}</div>`;
-  }).join('');
-  host.innerHTML = `<div class="scene-road">
-      <div class="scene-line edge"></div><div class="scene-line center"></div><div class="scene-line edge"></div>
-    </div>${lanes}`;
-}
 
 // ---- Fly-in with a little dirt ------------------------------------------------------------
 const DIRT = ['#8b6b4a', '#a3835e', '#6e5237', '#b89a74', '#5c4330'];
