@@ -38,6 +38,8 @@ export interface NavRoute {
   steps: NavStep[];
   /** Approach locations, parallel to model.approaches (for map markers). */
   approachCoords: LonLat[];
+  /** Mapped stop signs on the travelled portion of the route. */
+  stopSigns?: LonLat[];
   model: RouteModel;
   /** Which optional lookups succeeded. Missing ones lower lane confidence and are shown. */
   enrichment: { signals: boolean; crossStreets: boolean; laneAccess: boolean };
@@ -51,7 +53,7 @@ export interface RoutingProvider {
   /** Fast: routes as soon as the router answers, possibly without lane details. */
   route(req: RouteRequest, signal?: AbortSignal): Promise<NavRoute[]>;
   /** Optional second step: the same routes (same ids) with more lane detail filled in. */
-  enrich?(routes: NavRoute[], opts?: { quick?: boolean; signal?: AbortSignal }): Promise<NavRoute[]>;
+  enrich?(routes: NavRoute[], opts?: { onPartial?: (routes: NavRoute[]) => void; signal?: AbortSignal }): Promise<NavRoute[]>;
 }
 
 export interface Place {

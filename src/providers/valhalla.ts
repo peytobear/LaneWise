@@ -2,6 +2,7 @@
 // instance). Valhalla's OSRM-compatible output gives lane markings per intersection; two
 // optional follow-up calls add traffic-light flags, lane counts and cross-street names.
 import { decodePolyline, haversine, Line, type LonLat } from '../geo/geo';
+import { parseRoadData, stopsAlongRoute, type RoadData } from './roadData';
 import { movementFromAngle } from '../lane/movement';
 import { parseAccessLanes, parseTurn } from '../lane/osm';
 import type { Approach, Lane, Movement } from '../lane/types';
@@ -194,7 +195,7 @@ export class ValhallaProvider implements RoutingProvider {
    * are looked up at once, in parallel; one Overpass query covers every route. Best-effort:
    * whatever fails is left out and the route says so (lower lane confidence).
    */
-  async enrich(routes: NavRoute[], opts: { quick?: boolean; signal?: AbortSignal } = {}): Promise<NavRoute[]> {
+  async enrich(routes: NavRoute[], opts: { onPartial?: (routes: NavRoute[]) => void; signal?: AbortSignal } = {}): Promise<NavRoute[]> {
     const raws = routes.map((r) => RAW.get(r.id));
     const enrs: Enrichment[] = await Promise.all(raws.map(async (raw) => {
       if (!raw) return {};
@@ -204,17 +205,19 @@ export class ValhallaProvider implements RoutingProvider {
       ]);
       return { shape: ta?.shape, edges: ta?.edges, crossNames: names };
     }));
-    if (!opts.quick) {
-      const ids = [...new Set(enrs.flatMap((e) => (e.edges ?? []).map((x) => x.way_id)))];
-      const tags = ids.length ? await this.laneAccessTags(ids).catch(() => undefined) : undefined;
-      if (tags) for (const e of enrs) e.wayTags = tags;
-    }
-    return routes.map((r, i) => {
-      const raw = raws[i];
+    const build = (data?: RoadData) => routes.map((r, i) => {
+      const raw = raws[i], enr = enrs[i]!;
       if (!raw) return r;
-      const nr = parseValhallaRoute(raw, r.id, enrs[i]);
+      const nr = parseValhallaRoute(raw, r.id, { ...enr, wayTags: data?.tags });
+      if (data && enr.edges && enr.shape) nr.stopSigns = stopsAlongRoute(data, enr.edges, enr.shape);
       return nr;
     });
+    const ids = [...new Set(enrs.flatMap((e) => (e.edges ?? []).map((x) => x.way_id)))];
+    if (!ids.length) return build();
+    const early = opts.onPartial ? build() : undefined;
+    if (early) opts.onPartial!(early);
+    const data = await this.roadData(ids, opts.signal).catch(() => undefined);
+    return data ? build(data) : early ?? build();
   }
 
   private async traceAttributes(r: OsrmRoute, signal?: AbortSignal) {
@@ -252,16 +255,22 @@ export class ValhallaProvider implements RoutingProvider {
     return out;
   }
 
-  /** Carpool / bus / bike lane tags straight from OSM. Overpass is often busy: short timeout. */
-  private async laneAccessTags(ids: number[]): Promise<Map<number, Record<string, string>> | undefined> {
-    const q = `[out:json][timeout:8];way(id:${ids.slice(0, 1200).join(',')})[~"^(hov|bus|psv|bicycle|access|motor_vehicle):lanes"~"."];out tags;`;
+  /** Share one Overpass request across alternatives. Only fetch node lists for ways with stops. */
+  private async roadData(ids: number[], signal?: AbortSignal): Promise<RoadData | undefined> {
+    const q = `[out:json][timeout:8];
+      way(id:${ids.slice(0, 1200).join(',')})->.roads;
+      way.roads[~"^(hov|bus|psv|bicycle|access|motor_vehicle):lanes"~"."];out tags;
+      node(w.roads)["highway"="stop"]->.stops;
+      .stops out body;
+      way.roads(bn.stops);out body;`;
     const ctl = new AbortController();
+    if (signal?.aborted) return;
+    signal?.addEventListener('abort', () => ctl.abort(), { once: true });
     const timer = setTimeout(() => ctl.abort(), 6000);
     try {
       const resp = await fetch(this.overpass, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
       if (!resp.ok) return undefined;
-      const j = (await resp.json()) as { elements: { id: number; tags?: Record<string, string> }[] };
-      return new Map(j.elements.map((e) => [e.id, e.tags ?? {}]));
+      return parseRoadData((await resp.json()).elements);
     } finally {
       clearTimeout(timer);
     }

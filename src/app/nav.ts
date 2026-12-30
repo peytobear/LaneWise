@@ -95,8 +95,9 @@ export class NavSession {
       if (!r) throw new Error('No route');
       this.setRoute(r);
       this.cb.onRerouted?.(r);
-      // Lane details follow a moment later (skipping the slow carpool-lane lookup).
-      this.provider.enrich?.([r], { quick: true }).then(([er]) => { if (er) this.upgradeRoute(er); }).catch(() => {});
+      // Use the first lane details immediately, then add signs and lane access when ready.
+      const upgrade = ([er]: NavRoute[]) => { if (er && !this.ended) this.upgradeRoute(er); };
+      this.provider.enrich?.([r], { onPartial: upgrade }).then(upgrade).catch(() => {});
     } catch (e) {
       this.cb.onRerouteFailed?.(e);
     } finally {
