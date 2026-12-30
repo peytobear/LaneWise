@@ -71,7 +71,8 @@ export function parseValhallaRoute(r: OsrmRoute, id: string, enr: Enrichment = {
       let movement: Movement;
       let isManeuver = false;
       if (isManeuverPoint) {
-        movement = MODIFIER[st.maneuver.modifier ?? 'straight'] ?? 'straight';
+        const mod = st.maneuver.modifier ?? 'straight';
+        movement = Object.hasOwn(MODIFIER, mod) ? MODIFIER[mod]! : 'straight';
         const passive = ['new name', 'continue', 'notification'].includes(st.maneuver.type) && movement === 'straight';
         isManeuver = !passive;
       } else {

@@ -10,7 +10,7 @@ import { SCENARIOS } from '../sim/scenarios';
 import { DriveSimulator, type Fix } from '../sim/simulator';
 import { scenarioToRoute } from '../sim/synthetic';
 import { arrowSvg } from './arrows';
-import { renderLaneStrip } from './laneStrip';
+import { escapeHtml, renderLaneStrip } from './laneStrip';
 import { MapView, type Spot } from './map';
 import { NavSession, type NavUpdate } from './nav';
 import { addRecent, clearLastLocation, loadLastLocation, loadPlaces, loadSettings, resolveUnits, saveLastLocation, saveSettings, savePlaces, type Settings } from './store';
@@ -18,7 +18,7 @@ import { Voice } from './voice';
 import { isNativeApp, keepScreenOn, watchLocation } from './native';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const esc = escapeHtml;
 
 // ---- Providers (swap here) -------------------------------------------------------------
 const routing = new ValhallaProvider(import.meta.env.VITE_VALHALLA_URL || undefined);

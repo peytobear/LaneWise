@@ -21,10 +21,32 @@ function phoneQr(): Plugin {
   };
 }
 
+// Content Security Policy for the built app: only our own scripts run, and the page may only
+// talk to the map, routing and search servers it uses. Not applied in dev (Vite needs inline
+// scripts and a websocket there). If you point VITE_VALHALLA_URL / VITE_PHOTON_URL elsewhere,
+// add that host to connect-src.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://tiles.openfreemap.org",
+  "font-src 'self'",
+  "connect-src 'self' https://tiles.openfreemap.org https://valhalla1.openstreetmap.de https://photon.komoot.io https://overpass-api.de",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ');
+const csp = (): Plugin => ({
+  name: 'lanewise-csp',
+  apply: 'build',
+  transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' }],
+});
+
 export default defineConfig(({ mode }) => ({
   // Relative paths: the same build works at github.io/LaneWise/, at / and inside the iPhone app.
   base: './',
-  plugins: mode === 'phone' ? [basicSsl(), phoneQr()] : [],
+  plugins: [csp(), ...(mode === 'phone' ? [basicSsl(), phoneQr()] : [])],
   server: { host: mode === 'phone' ? true : '127.0.0.1', port: 5173 },
   preview: { host: true, port: 4173 },
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },

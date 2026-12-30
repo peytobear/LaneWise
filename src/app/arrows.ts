@@ -18,7 +18,7 @@ export function arrowSvg(turns: (Turn | Movement)[], cls = ''): string {
   const ts = turns.filter((t) => t !== 'none');
   const list = ts.length ? ts : ['straight'];
   const id = `ah${Math.random().toString(36).slice(2, 8)}`;
-  const paths = list.map((t) => `<path d="${PATHS[t] ?? PATHS.straight}" marker-end="url(#${id})"/>`).join('');
+  const paths = list.map((t) => `<path d="${Object.hasOwn(PATHS, t) ? PATHS[t] : PATHS.straight}" marker-end="url(#${id})"/>`).join('');
   return `<svg class="arrow ${cls}${ts.length ? '' : ' unmarked'}" viewBox="0 0 40 48" aria-hidden="true">
     <defs><marker id="${id}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
     <g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">${paths}</g></svg>`;

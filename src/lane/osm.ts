@@ -10,7 +10,9 @@ const TURN_MAP: Record<string, Turn> = {
 };
 
 export function parseTurn(s: string): Turn {
-  return TURN_MAP[s.trim().toLowerCase()] ?? 'none';
+  const k = s.trim().toLowerCase();
+  // Own keys only: a value like "__proto__" or "constructor" must not reach Object's built-ins.
+  return Object.hasOwn(TURN_MAP, k) ? TURN_MAP[k]! : 'none';
 }
 
 /** Parse an OSM `turn:lanes` value, e.g. "left|through|through;right". */
