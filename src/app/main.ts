@@ -16,6 +16,7 @@ import { NavSession, type NavUpdate } from './nav';
 import { addRecent, clearLastLocation, loadLastLocation, loadPlaces, loadSettings, resolveUnits, saveLastLocation, saveSettings, savePlaces, type Settings } from './store';
 import { Voice } from './voice';
 import { isNativeApp, keepScreenOn, watchLocation } from './native';
+import { closeMenus, handoff, initSegmented, openMenu, showSkeleton, type MenuItem } from './motion';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = escapeHtml;
@@ -64,6 +65,8 @@ applyTheme();
 // ---- Screens ----------------------------------------------------------------------------
 type ScreenName = 'search' | 'preview' | 'drive' | 'settings';
 function show(name: ScreenName) {
+  closeMenus();
+  if (name !== 'search') collapseSearch();
   for (const s of ['search', 'preview', 'drive', 'settings'] as const) $(`screen-${s}`).hidden = s !== name;
   setTimeout(() => mapView.resize(), 0);
 }
@@ -97,9 +100,28 @@ let searchCtl: AbortController | null = null;
 $('search').addEventListener('input', () => {
   clearTimeout(searchTimer);
   const q = $<HTMLInputElement>('search').value.trim();
-  if (q.length < 3) { $('results').innerHTML = ''; $('quick').hidden = false; return; }
+  if (q.length < 3) { searchCtl?.abort(); $('results').innerHTML = ''; handoff($('results')); $('quick').hidden = false; return; }
+  if (!$('results').dataset.skeleton) showSkeleton($('results'), 'row', 4);
+  $('quick').hidden = true;
   searchTimer = setTimeout(() => runSearch(q), 400);
 });
+
+// Search expand: focusing the box folds the title bar away and shows Cancel.
+const searchScreen = $('screen-search');
+$('search').addEventListener('focus', () => searchScreen.classList.add('searching'));
+$('search').addEventListener('blur', () => {
+  // Leave it open while there's a query (the user may be scrolling results).
+  setTimeout(() => { if (!$<HTMLInputElement>('search').value.trim() && document.activeElement !== $('search')) collapseSearch(); }, 120);
+});
+$('btn-search-cancel').addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus until the click lands
+$('btn-search-cancel').addEventListener('click', () => {
+  const input = $<HTMLInputElement>('search');
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  input.blur();
+  collapseSearch();
+});
+function collapseSearch() { searchScreen.classList.remove('searching'); }
 /** Searches stay within this distance of you unless you ask for everywhere. */
 const LOCAL_KM = 150;
 async function runSearch(q: string, everywhere = false) {
@@ -113,6 +135,7 @@ async function runSearch(q: string, everywhere = false) {
     $('quick').hidden = true;
     $('results').innerHTML = res.length ? '' : '<li class="muted small">No places found.</li>';
     for (const p of res) $('results').append(placeRow(p, true));
+    handoff($('results'));
     if (!widened) {
       const li = document.createElement('li');
       li.innerHTML = `<button class="main"><span class="sub">Showing places near you. Going farther?</span><strong>Search all areas for “${esc(q)}”</strong></button>`;
@@ -120,25 +143,42 @@ async function runSearch(q: string, everywhere = false) {
       $('results').append(li);
     }
   } catch (e) {
-    if ((e as Error).name !== 'AbortError') $('results').innerHTML = `<li class="muted small">Search failed: ${esc(String((e as Error).message))}</li>`;
+    if ((e as Error).name !== 'AbortError') { $('results').innerHTML = `<li class="muted small">Search failed: ${esc(String((e as Error).message))}</li>`; handoff($('results')); }
   }
 }
 
-function placeRow(p: Place, saveable: boolean, label?: string): HTMLLIElement {
+function placeRow(p: Place, saveable: boolean, label?: 'Home' | 'Work'): HTMLLIElement {
   const li = document.createElement('li');
   const dist = here ? ` · ${shortDistance(haversine(here.coord, p.coord), units)}` : '';
   li.innerHTML = `<button class="main">${label ? `<strong>${label}</strong> · ` : ''}${esc(p.name)}<span class="sub">${esc(p.detail)}${dist}</span></button>`;
   li.querySelector('button')!.addEventListener('click', () => choosePlace(p));
-  if (saveable) {
-    for (const which of ['home', 'work'] as const) {
-      const b = document.createElement('button');
-      b.className = 'tag';
-      b.textContent = which === 'home' ? 'Set Home' : 'Set Work';
-      b.addEventListener('click', () => { const s = loadPlaces(); s[which] = p; savePlaces(s); b.textContent = 'Saved'; renderQuick(); });
-      li.append(b);
-    }
-  }
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'more-btn';
+  more.textContent = '⋯';
+  more.setAttribute('aria-label', `More for ${p.name}`);
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', 'false');
+  more.addEventListener('click', () => {
+    const save = (which: 'home' | 'work') => () => {
+      const s = loadPlaces(); s[which] = p; savePlaces(s);
+      more.textContent = '✓'; more.setAttribute('aria-label', `Saved as ${which === 'home' ? 'Home' : 'Work'}`);
+      setTimeout(renderQuick, 900);
+    };
+    const items: MenuItem[] = [];
+    if (saveable) items.push({ label: 'Set as Home', action: save('home') }, { label: 'Set as Work', action: save('work') });
+    items.push({ label: 'Start from here', action: () => setOrigin(p) });
+    if (label) items.push({ label: `Remove ${label}`, danger: true, action: () => { const s = loadPlaces(); delete s[label === 'Home' ? 'home' : 'work']; savePlaces(s); renderQuick(); } });
+    openMenu(more, items);
+  });
+  li.append(more);
   return li;
+}
+
+function setOrigin(p: Place) {
+  origin = p; pickingOrigin = false;
+  $('from-label').textContent = `${p.name} (tap for current location)`;
+  $<HTMLInputElement>('search').placeholder = 'Where to?';
 }
 
 function renderQuick() {
@@ -148,7 +188,7 @@ function renderQuick() {
   for (const which of ['home', 'work'] as const) {
     const p = s[which];
     if (p) saved.append(placeRow(p, false, which === 'home' ? 'Home' : 'Work'));
-    else { const li = document.createElement('li'); li.innerHTML = `<span class="muted small" style="padding:12px 4px">${which === 'home' ? 'Home' : 'Work'} not set. Search for it, then tap “Set ${which === 'home' ? 'Home' : 'Work'}”.</span>`; saved.append(li); }
+    else { const li = document.createElement('li'); li.innerHTML = `<span class="muted small" style="padding:12px 4px">${which === 'home' ? 'Home' : 'Work'} not set. Search for it, then tap ⋯ → “Set as ${which === 'home' ? 'Home' : 'Work'}”.</span>`; saved.append(li); }
   }
   $('recent').innerHTML = s.recent.length ? '' : '<li class="muted small" style="padding:10px 4px">No recent places yet.</li>';
   for (const p of s.recent) $('recent').append(placeRow(p, true));
@@ -199,7 +239,9 @@ async function planRoutes() {
     $<HTMLButtonElement>('btn-start').disabled = true; $<HTMLButtonElement>('btn-simulate').disabled = true;
     return;
   }
-  $('route-status').textContent = 'Finding routes…';
+  $('route-status').textContent = '';
+  showSkeleton($('route-options'), 'card', 3);
+  showSkeleton($('route-lanes'), 'line', 2);
   const req = ++routeRequest;
   try {
     routes = await routing.route({ from, to: destination.coord, alternatives: true, avoidTolls: settings.avoidTolls, avoidHighways: settings.avoidHighways, carpool: settings.carpool });
@@ -211,6 +253,8 @@ async function planRoutes() {
     mapView.fit(routes.flatMap((r) => r.coords));
   } catch (e) {
     $('route-status').textContent = `Couldn't get a route: ${(e as Error).message}`;
+    $('route-options').innerHTML = ''; $('route-lanes').innerHTML = '';
+    handoff($('route-options')); handoff($('route-lanes'));
     return;
   }
   // Second step: lane details (lights, street names, carpool lanes), filled in when they arrive.
@@ -264,14 +308,25 @@ function renderPreview() {
   const s = summarizeRoute(r.model, { carpool: settings.carpool, warnFactor: settings.warnFactor });
   const traps = s.trickySpots.filter((t) => t.kind === 'trap').length;
   const tight = s.trickySpots.filter((t) => t.kind === 'tight').length;
-  const lines = enriching ? ['<span class="muted">Checking lane details along the route…</span>'] : [
+  if (enriching) {
+    // Lane details are still being looked up: placeholders that hand off when they arrive.
+    handoff(list);
+    if (!$('route-lanes').dataset.skeleton) showSkeleton($('route-lanes'), 'line', 2);
+    $('route-lanes').setAttribute('aria-label', 'Checking lane details along the route');
+  }
+  const lines = enriching ? [] : [
     `Lane info: <strong>${s.lightsWithData} of ${s.lightsTotal}</strong> lights, <strong>${s.maneuversWithData} of ${s.maneuversTotal}</strong> turns.`,
     traps ? `<span class="warn">${traps} spot${traps > 1 ? 's' : ''} where a lane turns off before your turn</span> (red on the map).` : '',
     tight ? `${tight} tight lane change${tight > 1 ? 's' : ''} (orange).` : '',
     !r.enrichment.signals ? 'Couldn\'t check where the traffic lights are, so lane confidence is lower.' : '',
     !r.enrichment.laneAccess && !isDemo ? 'Couldn\'t check for carpool or bus lanes on this route.' : '',
   ].filter(Boolean);
-  $('route-lanes').innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+  if (!enriching) {
+    $('route-lanes').removeAttribute('aria-label');
+    $('route-lanes').innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+    handoff($('route-lanes'));
+  }
+  handoff(list);
   const spots: Spot[] = s.trickySpots.map((t) => ({ coord: r.approachCoords[t.approachIndex]!, kind: t.kind }));
   if (isDemo) r.model.approaches.forEach((a, i) => a.name && spots.push({ coord: r.approachCoords[i]!, kind: 'label', text: a.name }));
   mapView.showRoutes(routes, selected, spots);
@@ -297,6 +352,7 @@ async function startDrive(simulate: boolean) {
   $('btn-sim-speed').textContent = '1×';
   $('btn-sim-pause').textContent = 'Pause';
   $('btn-mute').textContent = voice.enabled ? 'Mute' : 'Unmute';
+  $('btn-mute').setAttribute('aria-pressed', String(!voice.enabled));
   mapView.showRoutes([r], 0, summarizeRoute(r.model, settings).trickySpots.map((t) => ({ coord: r.approachCoords[t.approachIndex]!, kind: t.kind })));
   mapView.following = true;
   $('btn-recenter').hidden = true;
@@ -394,6 +450,7 @@ $('btn-mute').addEventListener('click', () => {
   voice.enabled = !voice.enabled;
   if (!voice.enabled) voice.stop();
   $('btn-mute').textContent = voice.enabled ? 'Mute' : 'Unmute';
+  $('btn-mute').setAttribute('aria-pressed', String(!voice.enabled));
 });
 $('btn-sim-pause').addEventListener('click', () => { if (!sim) return; sim.paused = !sim.paused; $('btn-sim-pause').textContent = sim.paused ? 'Resume' : 'Pause'; });
 $('btn-sim-speed').addEventListener('click', () => {
@@ -438,12 +495,14 @@ function fillVoices() {
     : 'For the most natural voices on Windows, open LaneWise in Microsoft Edge (its "Natural" voices), or in Chrome pick "Google US English".';
 }
 $('btn-voice-test').addEventListener('click', () => voice.test());
+const segments = [...document.querySelectorAll<HTMLElement>('.seg')].map(initSegmented);
 function fillSettings() {
   for (const [k, v] of Object.entries(settings)) {
     const el = form.elements.namedItem(k) as HTMLInputElement | HTMLSelectElement | null;
     if (!el) continue;
     if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v; else el.value = String(v);
   }
+  requestAnimationFrame(() => segments.forEach((s) => s.refresh()));
 }
 form.addEventListener('change', () => {
   const g = (k: string) => form.elements.namedItem(k) as HTMLInputElement;

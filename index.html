@@ -20,13 +20,14 @@
 
   <!-- Search -->
   <section id="screen-search" class="screen panel" hidden>
-    <header class="bar">
+    <header class="bar search-bar">
       <h1>LaneWise</h1>
       <button id="btn-settings" class="icon-btn" aria-label="Settings">⚙</button>
     </header>
     <button id="from-chip" class="chip">From: <span id="from-label">Current location</span></button>
     <div class="search-box">
-      <input id="search" type="search" placeholder="Where to?" autocomplete="off" enterkeyhint="search" />
+      <input id="search" type="search" placeholder="Where to?" autocomplete="off" enterkeyhint="search" aria-label="Search for a place" />
+      <button id="btn-search-cancel" type="button" class="search-cancel" tabindex="-1">Cancel</button>
     </div>
     <p id="loc-status" class="muted small"></p>
     <ul id="results" class="list"></ul>
@@ -80,7 +81,7 @@
         <div><div id="st-speed" class="stat"></div><div class="muted small" id="st-speed-unit"></div></div>
       </div>
       <div class="drive-buttons">
-        <button id="btn-mute" class="secondary">Mute</button>
+        <button id="btn-mute" class="secondary toggle" aria-pressed="false">Mute</button>
         <span id="sim-controls" hidden>
           <button id="btn-sim-pause" class="secondary">Pause</button>
           <button id="btn-sim-speed" class="secondary">1×</button>
@@ -98,20 +99,20 @@
       <h1>Settings</h1>
     </header>
     <form id="settings-form" class="settings">
-      <label class="row"><span>Voice guidance</span><input type="checkbox" name="voice" /></label>
+      <label class="row"><span>Voice guidance</span><input type="checkbox" class="switch" role="switch" name="voice" /></label>
       <div class="row voice-row"><span>Voice</span>
         <span class="voice-pick"><select name="voiceName" id="voice-select"><option value="">Most natural available</option></select>
         <button type="button" id="btn-voice-test" class="secondary">Test</button></span></div>
       <p id="voice-hint" class="small muted voice-hint"></p>
-      <label class="row"><span>Lane change warnings</span>
-        <select name="warnFactor"><option value="1">Normal</option><option value="1.5">Earlier</option><option value="2">Earliest</option></select></label>
-      <label class="row"><span>Avoid tolls</span><input type="checkbox" name="avoidTolls" /></label>
-      <label class="row"><span>Avoid highways</span><input type="checkbox" name="avoidHighways" /></label>
-      <label class="row"><span>Carpool (use HOV lanes)</span><input type="checkbox" name="carpool" /></label>
-      <label class="row"><span>Units</span>
-        <select name="units"><option value="auto">Automatic</option><option value="imperial">Miles</option><option value="metric">Kilometers</option></select></label>
-      <label class="row"><span>Theme</span>
-        <select name="theme"><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <div class="row"><span id="lbl-warnFactor">Lane warnings</span>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-warnFactor"><label><input type="radio" name="warnFactor" value="1" /><span>Normal</span></label><label><input type="radio" name="warnFactor" value="1.5" /><span>Earlier</span></label><label><input type="radio" name="warnFactor" value="2" /><span>Earliest</span></label></div></div>
+      <label class="row"><span>Avoid tolls</span><input type="checkbox" class="switch" role="switch" name="avoidTolls" /></label>
+      <label class="row"><span>Avoid highways</span><input type="checkbox" class="switch" role="switch" name="avoidHighways" /></label>
+      <label class="row"><span>Carpool (use HOV lanes)</span><input type="checkbox" class="switch" role="switch" name="carpool" /></label>
+      <div class="row"><span id="lbl-units">Units</span>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-units"><label><input type="radio" name="units" value="auto" /><span>Auto</span></label><label><input type="radio" name="units" value="imperial" /><span>Miles</span></label><label><input type="radio" name="units" value="metric" /><span>km</span></label></div></div>
+      <div class="row"><span id="lbl-theme">Theme</span>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-theme"><label><input type="radio" name="theme" value="auto" /><span>Auto</span></label><label><input type="radio" name="theme" value="light" /><span>Light</span></label><label><input type="radio" name="theme" value="dark" /><span>Dark</span></label></div></div>
       <div class="row"><span>Saved places</span><button type="button" id="btn-clear-places" class="secondary">Clear saved places and last location</button></div>
     </form>
     <div class="about small muted">
