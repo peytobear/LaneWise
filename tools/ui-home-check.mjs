@@ -25,9 +25,10 @@ await p.click('#recent .more-btn'); await wait(450); await p.screenshot({ path: 
 console.log('menu:', await p.$$eval('.menu button', (bs) => bs.map((x) => x.textContent)));
 await p.evaluate(() => [...document.querySelectorAll('.menu button')].find((x) => x.textContent === 'Start from here').click()); await wait(400);
 await p.screenshot({ path: `${out}/4-from-chip.png` });
-console.log('chip:', await p.$eval('#from-chip', (e) => (e.hidden ? 'hidden' : e.innerText)));
-await p.click('#from-chip'); await wait(200);
-console.log('chip after tap:', await p.$eval('#from-chip', (e) => (e.hidden ? 'hidden' : e.innerText)));
+console.log('chip after Start from here:', await p.$eval('#from-chip', (e) => e.innerText.replace(/\s+/g, ' ')));
+await p.click('#from-chip'); await wait(400);
+await p.evaluate(() => [...document.querySelectorAll('.menu button')].find((x) => x.textContent.endsWith('Current location')).click()); await wait(300);
+console.log('chip after choosing current location:', await p.$eval('#from-chip', (e) => e.innerText.replace(/\s+/g, ' ')));
 await p.click('#recent .more-btn'); await wait(400);
 await p.evaluate(() => [...document.querySelectorAll('.menu button')].find((x) => x.textContent === 'Remove from recents').click()); await wait(400);
 console.log('recents after remove:', await p.$$eval('#recent li', (l) => l.length));
@@ -35,6 +36,30 @@ await p.focus('#search'); await wait(450); await p.screenshot({ path: `${out}/5-
 console.log('focused: gear width', await p.$eval('#btn-settings', (e) => e.getBoundingClientRect().width), 'cancel width', await p.$eval('#btn-search-cancel', (e) => e.getBoundingClientRect().width));
 await p.click('#btn-search-cancel'); await wait(450);
 console.log('after cancel: gear width', await p.$eval('#btn-settings', (e) => e.getBoundingClientRect().width));
+// From button: menu, recents as starts, choose by search, back to current location.
+const chip = () => p.$eval('#from-chip', (e) => e.innerText.replace(/\s+/g, ' ').trim());
+console.log('from (default):', await chip());
+await p.click('#from-chip'); await wait(450); await p.screenshot({ path: `${out}/7-from-menu.png` });
+console.log('from menu:', await p.$$eval('.menu button', (bs) => bs.map((x) => x.textContent)));
+await p.evaluate(() => [...document.querySelectorAll('.menu button')].find((x) => x.textContent === 'Seattle Center').click()); await wait(400);
+console.log('from after recent pick:', await chip());
+await p.click('#from-chip'); await wait(400);
+console.log('menu now:', await p.$$eval('.menu button', (bs) => bs.map((x) => x.textContent)));
+await p.evaluate(() => [...document.querySelectorAll('.menu button')].find((x) => x.textContent.startsWith('Choose')).click()); await wait(400);
+console.log('picking:', await chip(), '| placeholder:', await p.$eval('#search', (e) => e.placeholder), '| focused:', await p.evaluate(() => document.activeElement.id));
+await p.type('#search', 'Kirkland');
+await p.waitForFunction(() => document.querySelectorAll('#results li button.main').length > 0, { timeout: 20000 }); await wait(300);
+await p.screenshot({ path: `${out}/8-picking-results.png` });
+const picked = await p.evaluate(() => { const b = document.querySelector('#results li button.main'); const n = b.childNodes[0].textContent; b.click(); return n; }); await wait(400);
+console.log('picked', picked, '-> from:', await chip(), '| placeholder:', await p.$eval('#search', (e) => e.placeholder), '| screen still search:', await p.$eval('#screen-search', (e) => !e.hidden));
+await p.click('#from-chip'); await wait(400);
+await p.evaluate(() => [...document.querySelectorAll('.menu button')].find((x) => x.textContent.endsWith('Current location')).click()); await wait(400);
+console.log('back to:', await chip());
+// Picking, then Cancel, should leave the start point unchanged.
+await p.click('#from-chip'); await wait(400);
+await p.evaluate(() => [...document.querySelectorAll('.menu button')].find((x) => x.textContent.startsWith('Choose')).click()); await wait(400);
+await p.click('#btn-search-cancel'); await wait(400);
+console.log('after cancel:', await chip(), '| placeholder:', await p.$eval('#search', (e) => e.placeholder));
 await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]); await p.reload({ waitUntil: 'networkidle2' }); await wait(1200);
 await p.screenshot({ path: `${out}/6-dark.png` });
 console.log('errors:', errs.length ? errs : 'none');

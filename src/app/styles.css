@@ -175,7 +175,13 @@ input.switch:focus-visible, .seg input:focus-visible + span, .menu-item:focus-vi
 .icon-btn.ghost { flex: none; background: none; color: var(--muted); font-size: 22px; min-width: 48px; overflow: hidden;
   transition: max-width .32s var(--ease-out), min-width .32s var(--ease-out), opacity .2s, padding .32s var(--ease-out), transform .34s var(--spring); max-width: 56px; }
 #screen-search.searching .icon-btn.ghost { max-width: 0; min-width: 0; padding: 0; opacity: 0; }
-#from-chip { margin: 10px 0 0; }
+#from-chip { margin: 10px 0 0; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+#from-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.from-key { color: var(--muted); }
+.from-chip .caret { color: var(--muted); transition: transform .3s var(--spring); }
+.from-chip[aria-expanded='true'] .caret { transform: rotate(180deg); }
+.from-chip.custom { background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.from-chip.picking #from-label { color: var(--accent); }
 #loc-status { margin: 10px 4px 0; }
 #recent-title { margin-top: 22px; }
 .search-box { display: flex; align-items: center; gap: 0; position: sticky; top: calc(-8px - env(safe-area-inset-top)); z-index: 3; background: var(--bg);

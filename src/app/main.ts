@@ -38,6 +38,8 @@ const mapView = new MapView($('map'), lastLocation ?? undefined);
 // ---- State ------------------------------------------------------------------------------
 let here: { coord: LonLat; accuracy: number } | null = null;
 let origin: Place | null = null; // null = current location
+/** True while the search box is choosing a starting point instead of a destination. */
+let pickingOrigin = false;
 let destination: Place | null = null;
 let routes: NavRoute[] = [];
 let selected = 0;
@@ -91,7 +93,7 @@ function locate() {
   navigator.geolocation.getCurrentPosition(got, () => {}, { enableHighAccuracy: false, timeout: 4000, maximumAge: 10 * 60 * 1000 });
   navigator.geolocation.getCurrentPosition(
     got,
-    (e) => { if (!here || here.accuracy >= 2000) locStatus(e.code === 1 ? 'Location is off for LaneWise, so routes need a start point: tap ⋯ on a place → Start from here.' : 'Could not get your location.'); },
+    (e) => { if (!here || here.accuracy >= 2000) locStatus(e.code === 1 ? 'Location is off for LaneWise, so routes need a starting point: tap “From” above.' : 'Could not get your location.'); },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
   );
 }
@@ -117,13 +119,14 @@ $('search').addEventListener('blur', () => {
 });
 $('btn-search-cancel').addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus until the click lands
 $('btn-search-cancel').addEventListener('click', () => {
+  stopPickingOrigin();
   const input = $<HTMLInputElement>('search');
   input.value = '';
   input.dispatchEvent(new Event('input'));
   input.blur();
   collapseSearch();
 });
-function collapseSearch() { searchScreen.classList.remove('searching'); $('btn-search-cancel').setAttribute('aria-hidden', 'true'); }
+function collapseSearch() { searchScreen.classList.remove('searching'); $('btn-search-cancel').setAttribute('aria-hidden', 'true'); stopPickingOrigin(); }
 /** Searches stay within this distance of you unless you ask for everywhere. */
 const LOCAL_KM = 150;
 async function runSearch(q: string, everywhere = false) {
@@ -173,11 +176,36 @@ function placeRow(p: Place): HTMLLIElement {
 }
 const samePlace = (a: Place, b: Place) => a.name === b.name && Math.abs(a.coord[0] - b.coord[0]) < 1e-5 && Math.abs(a.coord[1] - b.coord[1]) < 1e-5;
 
-function setOrigin(p: Place) {
+function setOrigin(p: Place | null) {
   origin = p;
-  $('from-label').textContent = p.name;
-  $('from-chip').hidden = false;
-  $('from-chip').setAttribute('aria-label', `Starting from ${p.name}. Tap to start from your location instead.`);
+  stopPickingOrigin();
+}
+
+/** The "From" button: shows where routes start and opens the start-point menu. */
+function renderFrom() {
+  const chip = $('from-chip');
+  const label = pickingOrigin ? 'search below…' : origin ? origin.name : 'Current location';
+  $('from-label').textContent = label;
+  chip.classList.toggle('custom', !!origin);
+  chip.classList.toggle('picking', pickingOrigin);
+  chip.setAttribute('aria-label', `Starting point: ${label}. Change starting point`);
+}
+
+function startPickingOrigin() {
+  pickingOrigin = true;
+  const input = $<HTMLInputElement>('search');
+  input.placeholder = 'Search for a starting point';
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  renderFrom();
+  input.focus();
+}
+
+function stopPickingOrigin() {
+  if (!pickingOrigin && $<HTMLInputElement>('search').placeholder === 'Where to?') { renderFrom(); return; }
+  pickingOrigin = false;
+  $<HTMLInputElement>('search').placeholder = 'Where to?';
+  renderFrom();
 }
 
 function renderQuick() {
@@ -188,11 +216,24 @@ function renderQuick() {
 }
 
 $('from-chip').addEventListener('click', () => {
-  origin = null;
-  $('from-chip').hidden = true;
+  const tick = (on: boolean, s: string) => (on ? `✓  ${s}` : s);
+  const items: MenuItem[] = [{ label: tick(!origin, 'Current location'), action: () => setOrigin(null) }];
+  for (const p of loadPlaces().recent.slice(0, 3)) items.push({ label: tick(!!origin && samePlace(origin, p), p.name), action: () => setOrigin(p) });
+  if (origin && !loadPlaces().recent.slice(0, 3).some((p) => samePlace(origin!, p))) items.push({ label: tick(true, origin.name), action: () => {} });
+  items.push({ label: 'Choose a starting point…', action: startPickingOrigin });
+  openMenu($('from-chip'), items);
 });
 
 function choosePlace(p: Place) {
+  if (pickingOrigin) {
+    // This search was for a starting point: set it and go back to "Where to?".
+    setOrigin(p);
+    const input = $<HTMLInputElement>('search');
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+    return;
+  }
   addRecent(p);
   destination = p;
   planRoutes();
@@ -502,6 +543,7 @@ $('provider-info').textContent = `Routing: ${routing.attribution}. Search: ${geo
 
 // ---- Boot -------------------------------------------------------------------------------
 renderQuick();
+renderFrom();
 show('search');
 locate();
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) navigator.serviceWorker.register('sw.js').catch(() => {});
