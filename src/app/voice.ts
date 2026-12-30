@@ -53,6 +53,8 @@ export class Voice {
   constructor() {
     this.load();
     this.synth?.addEventListener?.('voiceschanged', () => this.load());
+    // iOS Safari often fills the voice list late and may never fire voiceschanged: re-read on return.
+    if (this.synth) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.load(); });
   }
 
   get available() { return isNativeApp || !!this.synth; }

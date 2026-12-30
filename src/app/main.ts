@@ -489,7 +489,9 @@ function fillVoices() {
   const ua = navigator.userAgent;
   $('voice-hint').textContent = !voice.available ? 'This browser has no speech.'
     : voice.currentScore >= 70 ? `Using ${voice.currentName.replace(/^Microsoft /, '').replace(/ - English.*$/, '')}.`
-    : (isNativeApp || /iPhone|iPad|Macintosh/.test(ua)) ? 'For a Siri-like voice: iPhone Settings → Accessibility → Spoken Content → Voices → English, download a "Premium" voice (e.g. Ava or Zoe), then reopen LaneWise. Apple doesn\'t let any other app use Siri\'s own voice.'
+    : isNativeApp ? 'For a Siri-like voice: iPhone Settings → Accessibility → Spoken Content → Voices → English, download a "Premium" voice (e.g. Ava or Zoe), then reopen LaneWise. Apple doesn\'t let any other app use Siri\'s own voice.'
+    : /iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'On iPhone, web apps can only use the voices built into iOS. Downloaded Enhanced and Premium voices (like Ava) don\'t appear here; that\'s an Apple limit. Pick the one you like best above and tap Test. The installed LaneWise app can use Premium voices.'
+    : /Macintosh/.test(ua) ? 'Safari only offers the voices built into macOS here; downloaded Premium voices don\'t appear. Chrome on Mac adds "Google US English".'
     : /Android/.test(ua) ? 'For the Google Maps voice: Android Settings → Text-to-speech → choose "Speech Services by Google" and install a high-quality English voice.'
     : /Edg\//.test(ua) ? 'Edge normally offers natural voices; if none are listed, check your internet connection.'
     : 'For the most natural voices on Windows, open LaneWise in Microsoft Edge (its "Natural" voices), or in Chrome pick "Google US English".';

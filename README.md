@@ -93,7 +93,7 @@ LaneWise uses the most natural voice your browser offers. Settings → Voice let
 
 - **Windows:** Microsoft Edge has the best voices (Aria, Jenny, Guy and other "Natural" neural voices). Chrome has "Google US English". Both need internet. Without it you get the old robotic Windows voices.
 - **Android:** Chrome uses Google's speech engine, the same one Google Maps uses. If it sounds robotic: Android Settings → Text-to-speech → "Speech Services by Google", and install a high-quality English voice.
-- **iPhone:** Siri's own voice isn't available to web apps. Download an *Enhanced* or *Premium* voice (Settings → Accessibility → Spoken Content → Voices → English, e.g. "Ava (Premium)"). LaneWise picks it automatically.
+- **iPhone (home-screen web app):** Safari only gives web apps the voices built into iOS. Downloaded *Enhanced* and *Premium* voices such as Ava (Premium) are not listed, and neither is Siri's voice; this is a WebKit limitation with no fix released. Pick the best built-in voice in Settings → Voice. The **installed iPhone app** (below) uses iOS's own speech engine, so it *can* use downloaded Premium voices.
 
 ## How it decides which lane
 
