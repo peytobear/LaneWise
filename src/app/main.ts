@@ -16,6 +16,7 @@ import { NavSession, type NavUpdate } from './nav';
 import { addRecent, clearLastLocation, loadLastLocation, loadPlaces, loadSettings, resolveUnits, saveLastLocation, saveSettings, savePlaces, type Settings } from './store';
 import { Voice } from './voice';
 import { isNativeApp, keepScreenOn, watchLocation } from './native';
+import { mountRoadScene, playIntro } from './scene';
 import { closeMenus, handoff, initSegmented, openMenu, showSkeleton, type MenuItem } from './motion';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -555,7 +556,14 @@ $('provider-info').textContent = `Routing: ${routing.attribution}. Search: ${geo
 // ---- Boot -------------------------------------------------------------------------------
 renderQuick();
 renderFrom();
+mountRoadScene($('road-scene'));
 show('search');
+// Opening animation: the search box, settings button and From button fly in and land.
+playIntro([
+  { el: $('search'), from: 'left', delay: 120 },
+  { el: $('btn-settings'), from: 'right', delay: 330 },
+  { el: $('from-chip'), from: 'left', delay: 540 },
+]);
 locate();
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) navigator.serviceWorker.register('sw.js').catch(() => {});
 

@@ -230,3 +230,54 @@ input.switch:focus-visible, .seg input:focus-visible + span, .menu-item:focus-vi
 .sim-controls > button { flex: 1; min-height: 40px; padding: 6px 10px; font-size: 15px; }
 .float-btn { bottom: calc(env(safe-area-inset-bottom) + 90px); }
 .me svg { width: 46px; height: 46px; }
+
+/* ---- Main page: road scene and fly-in ---------------------------------------------------- */
+#screen-search { overflow-x: hidden; padding-bottom: 180px; }
+.road-scene { position: fixed; left: 0; right: 0; bottom: 0; height: 150px; pointer-events: none; z-index: 0;
+  container-type: inline-size; overflow: hidden; color: var(--muted);
+  padding-bottom: env(safe-area-inset-bottom); box-sizing: content-box;
+  transition: opacity .35s, transform .45s var(--ease-out);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+          mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+#screen-search.searching .road-scene { opacity: 0; transform: translateY(30px); }
+#screen-search > :not(.road-scene):not(.search-box) { position: relative; z-index: 1; } /* the search box stays sticky */
+.scene-road { position: absolute; inset: 0 0 env(safe-area-inset-bottom); display: flex; flex-direction: column; justify-content: space-between; padding: 8px 0 6px; opacity: .45; }
+.scene-line { height: 2px; background: currentColor; border-radius: 1px; }
+.scene-line.center { height: 2px; background: repeating-linear-gradient(90deg, currentColor 0 22px, transparent 22px 40px); }
+.scene-lane { position: absolute; left: 0; right: 0; height: 64px; }
+.lane-right { top: 10px; }
+.lane-left { top: 82px; }
+.car { position: absolute; left: 0; top: 0; width: 118px; height: 47px; will-change: transform;
+  animation: var(--dur) linear var(--delay) infinite both; }
+.car.drive-right { animation-name: drive-right; }
+.car.drive-left { animation-name: drive-left; }
+.car.drive-left .car-svg { transform: scaleX(-1); }
+@keyframes drive-right { from { transform: translateX(-140px); } to { transform: translateX(calc(100cqw + 20px)); } }
+@keyframes drive-left { from { transform: translateX(calc(100cqw + 20px)); } to { transform: translateX(-140px); } }
+.car-svg { width: 100%; height: 100%; overflow: visible; fill: var(--bg); stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.car-svg .body { animation: car-bob .5s ease-in-out infinite alternate; }
+.car-svg .wheel { transform-box: fill-box; transform-origin: center; animation: wheel-spin .55s linear infinite; }
+.car-svg .wheel path { stroke-width: 1.6; }
+@keyframes car-bob { to { transform: translateY(-.8px); } }
+@keyframes wheel-spin { to { transform: rotate(360deg); } }
+
+.fly-in { animation-name: fly-in; animation-timing-function: linear; animation-fill-mode: both; transform-origin: 50% 100%; }
+.fly-from-left { --fx: -110vw; --fr: -9deg; }
+.fly-from-right { --fx: 110vw; --fr: 9deg; }
+@keyframes fly-in {
+  0%   { transform: translate(var(--fx), -70px) rotate(var(--fr)); animation-timing-function: cubic-bezier(.3,.55,.5,1); }
+  72%  { transform: translate(0, 0) rotate(0); animation-timing-function: ease-out; }
+  80%  { transform: translate(0, 3px) scale(1.05, .86); }
+  90%  { transform: translate(0, -2px) scale(.98, 1.04); }
+  100% { transform: none; }
+}
+.dirt-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+.dirt { position: absolute; border-radius: 40% 60% 55% 45%; }
+.dust { position: absolute; width: 46px; height: 22px; border-radius: 50%; background: radial-gradient(closest-side, rgba(150,120,85,.55), rgba(150,120,85,0)); filter: blur(2px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .car { animation: none; }
+  .car.drive-right:nth-child(1) { transform: translateX(14cqw); } .car.drive-right:nth-child(2) { transform: translateX(46cqw); } .car.drive-right:nth-child(3) { transform: translateX(76cqw); }
+  .car.drive-left:nth-child(1) { transform: translateX(30cqw); } .car.drive-left:nth-child(2) { transform: translateX(62cqw); }
+}
+@media (min-width: 720px) { .road-scene { width: 460px; right: auto; } }

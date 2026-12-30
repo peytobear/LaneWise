@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1022"/>
+      <stop offset=".55" stop-color="#10244f"/>
+      <stop offset="1" stop-color="#1b3f8f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".36" r=".55">
+      <stop offset="0" stop-color="#4c9bff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#4c9bff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="road" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a2335"/>
+      <stop offset="1" stop-color="#0d1320"/>
+    </linearGradient>
+    <linearGradient id="lane" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22c55e" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#22c55e" stop-opacity=".95"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="22"/></filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#sky)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <!-- road in perspective, vanishing near the top centre -->
+  <path d="M452 300 H572 L900 1024 H124 Z" fill="url(#road)"/>
+  <!-- the recommended lane, glowing -->
+  <path d="M492 300 H532 L640 1024 H384 Z" fill="url(#lane)" filter="url(#soft)" opacity=".9"/>
+  <path d="M492 300 H532 L640 1024 H384 Z" fill="url(#lane)"/>
+  <!-- road edges -->
+  <path d="M452 300 L124 1024 M572 300 L900 1024" stroke="#e8eef8" stroke-width="16" stroke-linecap="round" opacity=".85"/>
+  <!-- dashed lane dividers -->
+  <path d="M492 300 L384 1024 M532 300 L640 1024" stroke="#e8eef8" stroke-width="12" stroke-dasharray="54 46" opacity=".7"/>
+  <!-- turn arrow in the green lane: straight on, branching right -->
+  <g fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 900 V600 Q512 520 590 520 H640"/>
+  </g>
+  <path d="M628 452 L728 520 L628 588 Z" fill="#ffffff" stroke="#ffffff" stroke-width="18" stroke-linejoin="round"/>
+</svg>

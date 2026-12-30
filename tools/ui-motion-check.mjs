@@ -17,7 +17,7 @@ await shot('01-search');
 await p.focus('#search'); await wait(450); await shot('02-search-expanded');
 await p.type('#search', 'Redmond Town'); await wait(150); await shot('03-results-skeleton');
 await p.waitForFunction(() => document.querySelectorAll('#results .more-btn').length > 0, { timeout: 20000 }); await wait(80); await shot('04-results-handoff'); await wait(700); await shot('05-results');
-const r = await p.evaluate(() => ({ expanded: document.querySelector('#screen-search').classList.contains('searching'), barH: document.querySelector('.search-bar').getBoundingClientRect().height, cancelW: document.querySelector('#btn-search-cancel').getBoundingClientRect().width }));
+const r = await p.evaluate(() => ({ expanded: document.querySelector('#screen-search').classList.contains('searching'), gearW: document.querySelector('#btn-settings').getBoundingClientRect().width, cancelW: document.querySelector('#btn-search-cancel').getBoundingClientRect().width }));
 console.log('search expand:', JSON.stringify(r));
 await p.click('#results .more-btn'); await wait(60); await shot('06-menu-opening'); await wait(400); await shot('07-menu-open');
 const menu = await p.evaluate(() => { const m = document.querySelector('.menu'); const a = document.querySelector('#results .more-btn').getBoundingClientRect(); const r = m.getBoundingClientRect(); return { origin: m.style.transformOrigin, below: r.top >= a.bottom, rightAligned: Math.abs(r.right - a.right) < 2, items: [...m.querySelectorAll('button')].map((x) => x.textContent) }; });
