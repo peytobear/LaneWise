@@ -1,0 +1,10 @@
+# Two quick turns
+Double right turn onto Harbor Way, then a left onto Pier Road 150 m later. The inner right-turn lane sets up the left.
+
+   0 ft  [turn] In half a mile, turn right onto Harbor Way. Stay in the middle lane. Tight lane change. If you can't get over safely, keep going straight and I'll reroute.
+ 0.3 mi  [turn] In a quarter mile, turn right onto Harbor Way. Stay in the middle lane.
+ 0.4 mi  [turn_now] Turn right.
+ 0.4 mi  [turn] In 450 feet, turn left onto Pier Road. Your turn lane opens on the left. If you can't get over, keep going straight.
+ 0.4 mi  [lane] Move to the left lane when it opens.
+ 0.5 mi  [turn_now] Turn left.
+ 0.8 mi  [turn_now] You have arrived.

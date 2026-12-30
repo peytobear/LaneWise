@@ -1,0 +1,37 @@
+# Builds the LaneWise iPhone app on a GitHub-hosted Mac (iPhone apps can only be compiled on
+# macOS). The result is an unsigned .ipa: install it with Sideloadly/AltStore (free Apple ID,
+# re-sign every 7 days) or sign it with a paid Apple Developer account. See README → iPhone app.
+name: iPhone app
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Compile (no signing)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry LaneWise-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LaneWise-iPhone
+          path: LaneWise-unsigned.ipa
+          retention-days: 30

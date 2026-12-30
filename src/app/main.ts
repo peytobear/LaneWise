@@ -1,0 +1,475 @@
+import './styles.css';
+import type { LonLat } from '../geo/geo';
+import { bearing, haversine } from '../geo/geo';
+import { summarizeRoute } from '../lane/planner';
+import { maneuverPhrase, shortDistance, type Units } from '../lane/phrasing';
+import { PhotonProvider } from '../providers/photon';
+import type { NavRoute, Place } from '../providers/types';
+import { ValhallaProvider } from '../providers/valhalla';
+import { SCENARIOS } from '../sim/scenarios';
+import { DriveSimulator, type Fix } from '../sim/simulator';
+import { scenarioToRoute } from '../sim/synthetic';
+import { arrowSvg } from './arrows';
+import { renderLaneStrip } from './laneStrip';
+import { MapView, type Spot } from './map';
+import { NavSession, type NavUpdate } from './nav';
+import { addRecent, clearLastLocation, loadLastLocation, loadPlaces, loadSettings, resolveUnits, saveLastLocation, saveSettings, savePlaces, type Settings } from './store';
+import { Voice } from './voice';
+import { isNativeApp, keepScreenOn, watchLocation } from './native';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// ---- Providers (swap here) -------------------------------------------------------------
+const routing = new ValhallaProvider(import.meta.env.VITE_VALHALLA_URL || undefined);
+const geocoder = new PhotonProvider(import.meta.env.VITE_PHOTON_URL || undefined);
+
+let settings: Settings = loadSettings();
+let units: Units = resolveUnits(settings);
+const voice = new Voice();
+voice.enabled = settings.voice;
+voice.preferred = settings.voiceName;
+voice.pick();
+voice.onVoicesChanged = () => fillVoices();
+const lastLocation = loadLastLocation();
+const mapView = new MapView($('map'), lastLocation ?? undefined);
+
+// ---- State ------------------------------------------------------------------------------
+let here: { coord: LonLat; accuracy: number } | null = null;
+let origin: Place | null = null; // null = current location
+let pickingOrigin = false;
+let destination: Place | null = null;
+let routes: NavRoute[] = [];
+let selected = 0;
+let isDemo = false;
+let session: NavSession | null = null;
+let sim: DriveSimulator | null = null;
+let stopGps: (() => void) | null = null;
+let releaseScreen: (() => void) | null = null;
+let lastFix: Fix | null = null;
+let routeRequest = 0;
+/** Routes are shown; their lane details are still being looked up. */
+let enriching = false;
+
+// ---- Theme ------------------------------------------------------------------------------
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const dark = settings.theme === 'dark' || (settings.theme === 'auto' && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  mapView.setTheme(dark);
+}
+darkQuery.addEventListener('change', applyTheme);
+applyTheme();
+
+// ---- Screens ----------------------------------------------------------------------------
+type ScreenName = 'search' | 'preview' | 'drive' | 'settings';
+function show(name: ScreenName) {
+  for (const s of ['search', 'preview', 'drive', 'settings'] as const) $(`screen-${s}`).hidden = s !== name;
+  setTimeout(() => mapView.resize(), 0);
+}
+
+// ---- Location ---------------------------------------------------------------------------
+function locate() {
+  if (!('geolocation' in navigator)) { $('loc-status').textContent = 'This browser has no location access.'; return; }
+  if (!window.isSecureContext) { $('loc-status').textContent = 'Location needs HTTPS. See the README for opening LaneWise on your phone.'; return; }
+  if (lastLocation) here = { coord: lastLocation, accuracy: 2000 }; // good enough to search nearby right away
+  $('loc-status').textContent = 'Finding your location…';
+  const got = (p: GeolocationPosition) => {
+    const first = !here || here.accuracy > 1000;
+    here = { coord: [p.coords.longitude, p.coords.latitude], accuracy: p.coords.accuracy };
+    saveLastLocation(here.coord);
+    $('loc-status').textContent = `Location found (±${Math.round(p.coords.accuracy)} m).`;
+    if (!routes.length && (first || !lastLocation)) mapView.map.jumpTo({ center: here.coord, zoom: 13 });
+    mapView.showMe(here.coord, 0);
+  };
+  // A quick cached/coarse fix first (usually instant), then a precise one.
+  navigator.geolocation.getCurrentPosition(got, () => {}, { enableHighAccuracy: false, timeout: 4000, maximumAge: 10 * 60 * 1000 });
+  navigator.geolocation.getCurrentPosition(
+    got,
+    (e) => { if (!here || here.accuracy >= 2000) $('loc-status').textContent = e.code === 1 ? 'Location permission denied. You can still pick a start point or try a demo.' : 'Could not get your location.'; },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+  );
+}
+
+// ---- Search -----------------------------------------------------------------------------
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+let searchCtl: AbortController | null = null;
+$('search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = $<HTMLInputElement>('search').value.trim();
+  if (q.length < 3) { $('results').innerHTML = ''; $('quick').hidden = false; return; }
+  searchTimer = setTimeout(() => runSearch(q), 400);
+});
+/** Searches stay within this distance of you unless you ask for everywhere. */
+const LOCAL_KM = 150;
+async function runSearch(q: string, everywhere = false) {
+  searchCtl?.abort();
+  searchCtl = new AbortController();
+  try {
+    const near = here?.coord ?? (mapView.map.getZoom() > 8 ? (mapView.map.getCenter().toArray() as LonLat) : undefined);
+    let res = await geocoder.search(q, near, searchCtl.signal, near && !everywhere ? LOCAL_KM : undefined);
+    let widened = everywhere || !near;
+    if (res.length === 0 && !widened) { res = await geocoder.search(q, near, searchCtl.signal); widened = true; }
+    $('quick').hidden = true;
+    $('results').innerHTML = res.length ? '' : '<li class="muted small">No places found.</li>';
+    for (const p of res) $('results').append(placeRow(p, true));
+    if (!widened) {
+      const li = document.createElement('li');
+      li.innerHTML = `<button class="main"><span class="sub">Showing places near you. Going farther?</span><strong>Search all areas for “${esc(q)}”</strong></button>`;
+      li.querySelector('button')!.addEventListener('click', () => runSearch(q, true));
+      $('results').append(li);
+    }
+  } catch (e) {
+    if ((e as Error).name !== 'AbortError') $('results').innerHTML = `<li class="muted small">Search failed: ${esc(String((e as Error).message))}</li>`;
+  }
+}
+
+function placeRow(p: Place, saveable: boolean, label?: string): HTMLLIElement {
+  const li = document.createElement('li');
+  const dist = here ? ` · ${shortDistance(haversine(here.coord, p.coord), units)}` : '';
+  li.innerHTML = `<button class="main">${label ? `<strong>${label}</strong> · ` : ''}${esc(p.name)}<span class="sub">${esc(p.detail)}${dist}</span></button>`;
+  li.querySelector('button')!.addEventListener('click', () => choosePlace(p));
+  if (saveable) {
+    for (const which of ['home', 'work'] as const) {
+      const b = document.createElement('button');
+      b.className = 'tag';
+      b.textContent = which === 'home' ? 'Set Home' : 'Set Work';
+      b.addEventListener('click', () => { const s = loadPlaces(); s[which] = p; savePlaces(s); b.textContent = 'Saved'; renderQuick(); });
+      li.append(b);
+    }
+  }
+  return li;
+}
+
+function renderQuick() {
+  const s = loadPlaces();
+  const saved = $('saved');
+  saved.innerHTML = '';
+  for (const which of ['home', 'work'] as const) {
+    const p = s[which];
+    if (p) saved.append(placeRow(p, false, which === 'home' ? 'Home' : 'Work'));
+    else { const li = document.createElement('li'); li.innerHTML = `<span class="muted small" style="padding:12px 4px">${which === 'home' ? 'Home' : 'Work'} not set. Search for it, then tap “Set ${which === 'home' ? 'Home' : 'Work'}”.</span>`; saved.append(li); }
+  }
+  $('recent').innerHTML = s.recent.length ? '' : '<li class="muted small" style="padding:10px 4px">No recent places yet.</li>';
+  for (const p of s.recent) $('recent').append(placeRow(p, true));
+  $('demos').innerHTML = '';
+  for (const sc of SCENARIOS) {
+    const li = document.createElement('li');
+    li.innerHTML = `<button class="main">${esc(sc.title)}<span class="sub">${esc(sc.description)}</span></button>`;
+    li.querySelector('button')!.addEventListener('click', () => openDemo(sc.id));
+    $('demos').append(li);
+  }
+}
+
+$('from-chip').addEventListener('click', () => {
+  if (origin) { origin = null; $('from-label').textContent = 'Current location'; return; }
+  pickingOrigin = !pickingOrigin;
+  $('from-label').textContent = pickingOrigin ? 'search for a start point…' : 'Current location';
+  $<HTMLInputElement>('search').placeholder = pickingOrigin ? 'Start from…' : 'Where to?';
+  $('search').focus();
+});
+
+function choosePlace(p: Place) {
+  if (pickingOrigin) {
+    origin = p; pickingOrigin = false;
+    $('from-label').textContent = `${p.name} (tap for current location)`;
+    $<HTMLInputElement>('search').placeholder = 'Where to?';
+    $<HTMLInputElement>('search').value = '';
+    $('results').innerHTML = ''; $('quick').hidden = false;
+    return;
+  }
+  addRecent(p);
+  destination = p;
+  planRoutes();
+}
+
+// ---- Route preview ----------------------------------------------------------------------
+async function planRoutes() {
+  if (!destination) return;
+  isDemo = false;
+  mapView.setBlank(false);
+  const from = origin?.coord ?? here?.coord;
+  show('preview');
+  $('dest-name').textContent = destination.name;
+  $('dest-detail').textContent = destination.detail;
+  $('route-options').innerHTML = '';
+  $('route-lanes').innerHTML = '';
+  if (!from) {
+    $('route-status').textContent = 'Need a start point: allow location access, or tap “From” on the search screen to pick one.';
+    $<HTMLButtonElement>('btn-start').disabled = true; $<HTMLButtonElement>('btn-simulate').disabled = true;
+    return;
+  }
+  $('route-status').textContent = 'Finding routes…';
+  const req = ++routeRequest;
+  try {
+    routes = await routing.route({ from, to: destination.coord, alternatives: true, avoidTolls: settings.avoidTolls, avoidHighways: settings.avoidHighways, carpool: settings.carpool });
+    if (req !== routeRequest) return;
+    selected = 0;
+    enriching = !!routing.enrich;
+    $('route-status').textContent = '';
+    renderPreview();
+    mapView.fit(routes.flatMap((r) => r.coords));
+  } catch (e) {
+    $('route-status').textContent = `Couldn't get a route: ${(e as Error).message}`;
+    return;
+  }
+  // Second step: lane details (lights, street names, carpool lanes), filled in when they arrive.
+  if (!routing.enrich) return;
+  const enriched = await routing.enrich(routes).catch(() => null);
+  if (req !== routeRequest) return;
+  enriching = false;
+  if (!enriched) { renderPreview(); return; }
+  routes = enriched;
+  const live = session ? enriched.find((r) => r.id === session!.route.id) : undefined;
+  if (live) session!.upgradeRoute(live);
+  else if (!session) renderPreview();
+}
+
+function openDemo(id: string) {
+  const sc = SCENARIOS.find((s) => s.id === id)!;
+  isDemo = true;
+  mapView.setBlank(true);
+  routes = [scenarioToRoute(sc)];
+  selected = 0;
+  destination = { id: sc.id, name: `Demo: ${sc.title}`, detail: 'Synthetic route. Street names are made up.', coord: routes[0]!.coords[routes[0]!.coords.length - 1]! };
+  show('preview');
+  $('dest-name').textContent = destination.name;
+  $('dest-detail').textContent = destination.detail;
+  $('route-status').textContent = sc.description;
+  renderPreview();
+  setTimeout(() => mapView.fit(routes[0]!.coords, 80), 300);
+}
+
+function fmtDuration(s: number) {
+  const m = Math.max(1, Math.round(s / 60));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+function renderPreview() {
+  const list = $('route-options');
+  list.innerHTML = '';
+  routes.forEach((r, i) => {
+    const s = summarizeRoute(r.model, { carpool: settings.carpool, warnFactor: settings.warnFactor });
+    const traps = s.trickySpots.filter((t) => t.kind === 'trap').length;
+    const li = document.createElement('li');
+    li.innerHTML = `<button class="${i === selected ? 'sel' : ''}">
+      <span class="dur">${fmtDuration(r.duration)}</span>
+      <span>${shortDistance(r.length, units)} · ${r.durationHasTraffic ? 'with traffic' : 'without traffic'}</span>
+      <span class="muted small">${esc(r.summary || 'Route ' + (i + 1))}${traps && !enriching ? ` · <span style="color:var(--bad)">${traps} trap lane${traps > 1 ? 's' : ''}</span>` : ''}</span></button>`;
+    li.querySelector('button')!.addEventListener('click', () => { selected = i; renderPreview(); });
+    list.append(li);
+  });
+  const r = routes[selected];
+  if (!r) return;
+  const s = summarizeRoute(r.model, { carpool: settings.carpool, warnFactor: settings.warnFactor });
+  const traps = s.trickySpots.filter((t) => t.kind === 'trap').length;
+  const tight = s.trickySpots.filter((t) => t.kind === 'tight').length;
+  const lines = enriching ? ['<span class="muted">Checking lane details along the route…</span>'] : [
+    `Lane info: <strong>${s.lightsWithData} of ${s.lightsTotal}</strong> lights, <strong>${s.maneuversWithData} of ${s.maneuversTotal}</strong> turns.`,
+    traps ? `<span class="warn">${traps} spot${traps > 1 ? 's' : ''} where a lane turns off before your turn</span> (red on the map).` : '',
+    tight ? `${tight} tight lane change${tight > 1 ? 's' : ''} (orange).` : '',
+    !r.enrichment.signals ? 'Couldn\'t check where the traffic lights are, so lane confidence is lower.' : '',
+    !r.enrichment.laneAccess && !isDemo ? 'Couldn\'t check for carpool or bus lanes on this route.' : '',
+  ].filter(Boolean);
+  $('route-lanes').innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+  const spots: Spot[] = s.trickySpots.map((t) => ({ coord: r.approachCoords[t.approachIndex]!, kind: t.kind }));
+  if (isDemo) r.model.approaches.forEach((a, i) => a.name && spots.push({ coord: r.approachCoords[i]!, kind: 'label', text: a.name }));
+  mapView.showRoutes(routes, selected, spots);
+  $<HTMLButtonElement>('btn-start').disabled = isDemo;
+  $<HTMLButtonElement>('btn-start').title = isDemo ? 'Demos play in the simulator' : '';
+  $<HTMLButtonElement>('btn-simulate').disabled = false;
+}
+
+$('map').addEventListener('pickroute', (e) => { selected = (e as CustomEvent<number>).detail; renderPreview(); });
+$('btn-back').addEventListener('click', () => { routeRequest++; enriching = false; routes = []; mapView.showRoutes([], 0, []); mapView.setBlank(false); show('search'); });
+$('btn-start').addEventListener('click', () => startDrive(false));
+$('btn-simulate').addEventListener('click', () => startDrive(true));
+
+// ---- Driving ----------------------------------------------------------------------------
+async function startDrive(simulate: boolean) {
+  const r = routes[selected];
+  if (!r || !destination) return;
+  voice.unlock(); // must happen inside the tap
+  voice.enabled = settings.voice;
+  show('drive');
+  $('sim-controls').hidden = !simulate;
+  $('btn-sim-miss').hidden = isDemo; // demos have no real roads to reroute on
+  $('btn-sim-speed').textContent = '1×';
+  $('btn-sim-pause').textContent = 'Pause';
+  $('btn-mute').textContent = voice.enabled ? 'Mute' : 'Unmute';
+  mapView.showRoutes([r], 0, summarizeRoute(r.model, settings).trickySpots.map((t) => ({ coord: r.approachCoords[t.approachIndex]!, kind: t.kind })));
+  mapView.following = true;
+  $('btn-recenter').hidden = true;
+  session = new NavSession(r, destination.coord, {
+    units, carpool: settings.carpool, warnFactor: settings.warnFactor, quickTurnGap: 600,
+    avoidTolls: settings.avoidTolls, avoidHighways: settings.avoidHighways,
+  }, isDemo ? null : routing, {
+    onUpdate: renderDrive,
+    onSay: (u) => voice.say(u),
+    onRerouted: (nr) => { mapView.showRoutes([nr], 0, []); sim?.follow(nr); },
+    onUpgraded: (nr) => { mapView.showRoutes([nr], 0, summarizeRoute(nr.model, settings).trickySpots.map((t) => ({ coord: nr.approachCoords[t.approachIndex]!, kind: t.kind }))); },
+    onRerouteFailed: () => banner('Couldn\'t reroute. Trying again shortly.'),
+  });
+  await keepAwake();
+  if (simulate) {
+    sim = new DriveSimulator(r, (f) => { lastFix = f; session?.handleFix(f); }, () => banner('Demo finished.'));
+    sim.start();
+  } else {
+    startGps();
+  }
+}
+
+function startGps() {
+  let prev: { coord: LonLat; t: number } | null = null;
+  stopGps = watchLocation(
+    (p) => {
+      const coord: LonLat = [p.lon, p.lat];
+      let speed = p.speed ?? NaN;
+      let heading = p.heading ?? NaN;
+      if (heading < 0) heading = NaN; // iOS reports -1 when it doesn't know
+      if (speed < 0) speed = NaN;
+      if (prev) {
+        const d = haversine(prev.coord, coord), dt = (p.time - prev.t) / 1000;
+        if (!Number.isFinite(speed) && dt > 0) speed = d / dt;
+        if (!Number.isFinite(heading) && d > 3) heading = bearing(prev.coord, coord);
+      }
+      prev = { coord, t: p.time };
+      const f: Fix = { coord, speed: Number.isFinite(speed) ? speed : 0, heading: Number.isFinite(heading) ? heading : lastFix?.heading ?? 0, accuracy: p.accuracy, time: p.time };
+      lastFix = f;
+      session?.handleFix(f);
+      if (p.accuracy > 50) banner(`Weak GPS (±${Math.round(p.accuracy)} m)`, 4000);
+    },
+    (denied) => banner(denied ? 'LaneWise needs location access. Turn it on in Settings → LaneWise → Location.' : 'Lost GPS. Guidance will resume when it comes back.'),
+  );
+}
+
+let bannerTimer: ReturnType<typeof setTimeout> | undefined;
+function banner(text: string, ms = 6000) {
+  const b = $('banner');
+  b.textContent = text; b.hidden = false;
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => (b.hidden = true), ms);
+}
+
+let lastRender = 0;
+function renderDrive(u: NavUpdate) {
+  const { state } = u;
+  const m = state.nextManeuver;
+  if (state.arrived) {
+    $('man-icon').innerHTML = '🏁';
+    $('man-dist').textContent = 'Arrived';
+    $('man-road').textContent = destination?.name ?? '';
+  } else if (m) {
+    $('man-icon').innerHTML = arrowSvg([m.movement]);
+    $('man-dist').textContent = shortDistance(state.distanceToManeuver, units);
+    $('man-road').textContent = m.name || maneuverPhrase(m);
+  } else {
+    $('man-icon').innerHTML = arrowSvg(['straight']);
+    $('man-dist').textContent = shortDistance(u.distanceLeft, units);
+    $('man-road').textContent = 'to destination';
+  }
+  renderLaneStrip($('lanes'), state.plan, u.route.model, state.pos, units);
+  $('advice-primary').textContent = state.tooLateForLane ? 'If you can\'t get over, keep going.' : state.advice.primary;
+  $('advice-details').innerHTML = state.advice.details.slice(0, 3).map((d) => `<div>${esc(d)}</div>`).join('');
+  if (u.rerouting) banner('Rerouting…', 3000);
+  else if (u.offRoute && isDemo) banner('Off route (demo can\'t reroute)', 3000);
+
+  const eta = new Date(Date.now() + u.timeLeft * 1000);
+  $('st-eta').textContent = eta.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('st-eta-label').textContent = u.route.durationHasTraffic ? 'arrival' : 'arrival, no traffic';
+  $('st-left').textContent = fmtDuration(u.timeLeft);
+  $('st-dist').textContent = shortDistance(u.distanceLeft, units);
+  const sp = units === 'imperial' ? u.fix.speed * 2.23694 : u.fix.speed * 3.6;
+  $('st-speed').textContent = String(Math.round(sp));
+  $('st-speed-unit').textContent = units === 'imperial' ? 'mph' : 'km/h';
+
+  const now = performance.now();
+  mapView.follow(u.snapped, u.heading, now - lastRender);
+  lastRender = now;
+}
+
+$('map').addEventListener('unfollow', () => { if (session) $('btn-recenter').hidden = false; });
+$('btn-recenter').addEventListener('click', () => { mapView.following = true; $('btn-recenter').hidden = true; });
+$('btn-mute').addEventListener('click', () => {
+  voice.enabled = !voice.enabled;
+  if (!voice.enabled) voice.stop();
+  $('btn-mute').textContent = voice.enabled ? 'Mute' : 'Unmute';
+});
+$('btn-sim-pause').addEventListener('click', () => { if (!sim) return; sim.paused = !sim.paused; $('btn-sim-pause').textContent = sim.paused ? 'Resume' : 'Pause'; });
+$('btn-sim-speed').addEventListener('click', () => {
+  if (!sim) return;
+  sim.speedUp = sim.speedUp >= 8 ? 1 : sim.speedUp * 2;
+  $('btn-sim-speed').textContent = `${sim.speedUp}×`;
+});
+$('btn-sim-miss').addEventListener('click', () => { sim?.missNextTurn(); banner('Simulator will drive straight past the next turn.', 3000); });
+$('btn-end').addEventListener('click', endDrive);
+
+function endDrive() {
+  sim?.stop(); sim = null;
+  stopGps?.(); stopGps = null;
+  session?.end(); session = null;
+  voice.stop();
+  releaseScreen?.(); releaseScreen = null;
+  mapView.following = false;
+  mapView.resetView();
+  show('preview');
+  renderPreview();
+  mapView.fit(routes[selected]?.coords ?? []);
+}
+
+async function keepAwake() {
+  releaseScreen?.();
+  releaseScreen = await keepScreenOn();
+}
+
+// ---- Settings ---------------------------------------------------------------------------
+const form = $<HTMLFormElement>('settings-form');
+function fillVoices() {
+  const sel = $<HTMLSelectElement>('voice-select');
+  const opts = voice.options();
+  sel.innerHTML = '<option value="">Most natural available</option>' + opts.map((o) => `<option value="${esc(o.name)}">${esc(o.label)}</option>`).join('');
+  sel.value = settings.voiceName && opts.some((o) => o.name === settings.voiceName) ? settings.voiceName : '';
+  const ua = navigator.userAgent;
+  $('voice-hint').textContent = !voice.available ? 'This browser has no speech.'
+    : voice.currentScore >= 70 ? `Using ${voice.currentName.replace(/^Microsoft /, '').replace(/ - English.*$/, '')}.`
+    : (isNativeApp || /iPhone|iPad|Macintosh/.test(ua)) ? 'For a Siri-like voice: iPhone Settings → Accessibility → Spoken Content → Voices → English, download a "Premium" voice (e.g. Ava or Zoe), then reopen LaneWise. Apple doesn\'t let any other app use Siri\'s own voice.'
+    : /Android/.test(ua) ? 'For the Google Maps voice: Android Settings → Text-to-speech → choose "Speech Services by Google" and install a high-quality English voice.'
+    : /Edg\//.test(ua) ? 'Edge normally offers natural voices; if none are listed, check your internet connection.'
+    : 'For the most natural voices on Windows, open LaneWise in Microsoft Edge (its "Natural" voices), or in Chrome pick "Google US English".';
+}
+$('btn-voice-test').addEventListener('click', () => voice.test());
+function fillSettings() {
+  for (const [k, v] of Object.entries(settings)) {
+    const el = form.elements.namedItem(k) as HTMLInputElement | HTMLSelectElement | null;
+    if (!el) continue;
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v; else el.value = String(v);
+  }
+}
+form.addEventListener('change', () => {
+  const g = (k: string) => form.elements.namedItem(k) as HTMLInputElement;
+  settings = {
+    voice: g('voice').checked, voiceName: (form.elements.namedItem('voiceName') as HTMLSelectElement).value, warnFactor: Number(g('warnFactor').value), avoidTolls: g('avoidTolls').checked,
+    avoidHighways: g('avoidHighways').checked, carpool: g('carpool').checked,
+    units: g('units').value as Settings['units'], theme: g('theme').value as Settings['theme'],
+  };
+  saveSettings(settings);
+  units = resolveUnits(settings);
+  voice.enabled = settings.voice;
+  voice.preferred = settings.voiceName;
+  voice.pick();
+  applyTheme();
+});
+$('btn-clear-places').addEventListener('click', () => { savePlaces({ recent: [] }); clearLastLocation(); renderQuick(); });
+$('btn-settings').addEventListener('click', () => { fillVoices(); fillSettings(); show('settings'); });
+$('btn-settings-back').addEventListener('click', () => { show('search'); renderQuick(); });
+$('provider-info').textContent = `Routing: ${routing.attribution}. Search: ${geocoder.attribution}. Map: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors.`;
+$('attrib').textContent = `${routing.attribution} · ${geocoder.attribution}`;
+
+// ---- Boot -------------------------------------------------------------------------------
+renderQuick();
+show('search');
+locate();
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// Exposed for the simulator page and debugging in the console.
+Object.assign(window, { lanewise: { openDemo, startDrive } });

@@ -1,0 +1,8 @@
+# Turn pocket opens before the turn
+Two lanes, then a right-turn pocket opens before Elm Street.
+
+ 350 ft  [turn] In half a mile, turn right onto Elm Street. Stay in the right lane.
+ 0.5 mi  [turn] In a quarter mile, turn right onto Elm Street. Your turn lane opens on the right.
+ 0.6 mi  [lane] Move to the right lane when it opens.
+ 0.6 mi  [turn_now] Turn right.
+ 0.9 mi  [turn_now] You have arrived.

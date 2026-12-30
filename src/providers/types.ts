@@ -1,0 +1,69 @@
+// Provider interfaces. Anything that can route or geocode plugs in behind these, so the
+// free OSM services can be swapped for a licensed provider later without touching the app.
+import type { LonLat } from '../geo/geo';
+import type { RouteModel } from '../lane/types';
+
+export interface RouteRequest {
+  from: LonLat;
+  /** Current heading, degrees: helps a reroute start in the direction you're driving. */
+  heading?: number;
+  to: LonLat;
+  alternatives: boolean;
+  avoidTolls: boolean;
+  avoidHighways: boolean;
+  carpool: boolean;
+  language?: string;
+}
+
+export interface NavStep {
+  /** Metres from route start where this step's maneuver happens. */
+  distance: number;
+  instruction: string;
+  name: string;
+  type: string;
+  modifier?: string;
+}
+
+export interface NavRoute {
+  id: string;
+  provider: string;
+  coords: LonLat[];
+  /** Metres. */
+  length: number;
+  /** Seconds. */
+  duration: number;
+  /** False when the duration ignores live traffic: the UI then says "without traffic". */
+  durationHasTraffic: boolean;
+  summary: string;
+  steps: NavStep[];
+  /** Approach locations, parallel to model.approaches (for map markers). */
+  approachCoords: LonLat[];
+  model: RouteModel;
+  /** Which optional lookups succeeded. Missing ones lower lane confidence and are shown. */
+  enrichment: { signals: boolean; crossStreets: boolean; laneAccess: boolean };
+}
+
+export interface RoutingProvider {
+  readonly name: string;
+  readonly attribution: string;
+  /** Fast: routes as soon as the router answers, possibly without lane details. */
+  route(req: RouteRequest, signal?: AbortSignal): Promise<NavRoute[]>;
+  /** Optional second step: the same routes (same ids) with more lane detail filled in. */
+  enrich?(routes: NavRoute[], opts?: { quick?: boolean; signal?: AbortSignal }): Promise<NavRoute[]>;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  /** Second line: street, city. */
+  detail: string;
+  coord: LonLat;
+}
+
+export interface GeocodingProvider {
+  readonly name: string;
+  readonly attribution: string;
+  /** localKm: only return places within about this distance of `near`. */
+  search(query: string, near?: LonLat, signal?: AbortSignal, localKm?: number): Promise<Place[]>;
+  reverse(p: LonLat, signal?: AbortSignal): Promise<Place | null>;
+}

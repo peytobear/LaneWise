@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0f1720" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <!-- Open connections to the map, routing and search servers while the app is still loading. -->
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+  <link rel="preconnect" href="https://valhalla1.openstreetmap.de" crossorigin />
+  <link rel="preconnect" href="https://photon.komoot.io" crossorigin />
+  <link rel="icon" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <title>LaneWise</title>
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Search -->
+  <section id="screen-search" class="screen panel" hidden>
+    <header class="bar">
+      <h1>LaneWise</h1>
+      <button id="btn-settings" class="icon-btn" aria-label="Settings">⚙</button>
+    </header>
+    <button id="from-chip" class="chip">From: <span id="from-label">Current location</span></button>
+    <div class="search-box">
+      <input id="search" type="search" placeholder="Where to?" autocomplete="off" enterkeyhint="search" />
+    </div>
+    <p id="loc-status" class="muted small"></p>
+    <ul id="results" class="list"></ul>
+    <div id="quick">
+      <ul id="saved" class="list"></ul>
+      <h2 class="section">Recent</h2>
+      <ul id="recent" class="list"></ul>
+      <h2 class="section">Desk demos (no GPS needed)</h2>
+      <ul id="demos" class="list"></ul>
+    </div>
+    <footer class="attrib small muted" id="attrib"></footer>
+  </section>
+
+  <!-- Route preview -->
+  <section id="screen-preview" class="screen sheet" hidden>
+    <header class="bar">
+      <button id="btn-back" class="icon-btn" aria-label="Back">←</button>
+      <div class="dest"><div id="dest-name" class="strong"></div><div id="dest-detail" class="muted small"></div></div>
+    </header>
+    <div id="route-status" class="muted small"></div>
+    <ul id="route-options" class="options"></ul>
+    <div id="route-lanes" class="lane-summary"></div>
+    <div class="actions">
+      <button id="btn-start" class="primary big">Start</button>
+      <button id="btn-simulate" class="secondary big">Simulate drive</button>
+    </div>
+  </section>
+
+  <!-- Driving -->
+  <section id="screen-drive" class="screen" hidden>
+    <div class="drive-top">
+      <div class="maneuver">
+        <div id="man-icon" class="man-icon"></div>
+        <div class="man-text">
+          <div id="man-dist" class="man-dist"></div>
+          <div id="man-road" class="man-road"></div>
+        </div>
+      </div>
+      <div id="lanes" class="lane-strip"></div>
+      <div id="advice" class="advice">
+        <div id="advice-primary" class="advice-primary"></div>
+        <div id="advice-details" class="advice-details"></div>
+      </div>
+      <div id="banner" class="banner" hidden></div>
+    </div>
+    <button id="btn-recenter" class="float-btn" hidden>Re-center</button>
+    <div class="drive-bottom">
+      <div class="stats">
+        <div><div id="st-eta" class="stat"></div><div class="muted small" id="st-eta-label">arrival</div></div>
+        <div><div id="st-left" class="stat"></div><div class="muted small" id="st-dist"></div></div>
+        <div><div id="st-speed" class="stat"></div><div class="muted small" id="st-speed-unit"></div></div>
+      </div>
+      <div class="drive-buttons">
+        <button id="btn-mute" class="secondary">Mute</button>
+        <span id="sim-controls" hidden>
+          <button id="btn-sim-pause" class="secondary">Pause</button>
+          <button id="btn-sim-speed" class="secondary">1×</button>
+          <button id="btn-sim-miss" class="secondary">Miss turn</button>
+        </span>
+        <button id="btn-end" class="danger">End</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="screen-settings" class="screen panel" hidden>
+    <header class="bar">
+      <button id="btn-settings-back" class="icon-btn" aria-label="Back">←</button>
+      <h1>Settings</h1>
+    </header>
+    <form id="settings-form" class="settings">
+      <label class="row"><span>Voice guidance</span><input type="checkbox" name="voice" /></label>
+      <div class="row voice-row"><span>Voice</span>
+        <span class="voice-pick"><select name="voiceName" id="voice-select"><option value="">Most natural available</option></select>
+        <button type="button" id="btn-voice-test" class="secondary">Test</button></span></div>
+      <p id="voice-hint" class="small muted voice-hint"></p>
+      <label class="row"><span>Lane change warnings</span>
+        <select name="warnFactor"><option value="1">Normal</option><option value="1.5">Earlier</option><option value="2">Earliest</option></select></label>
+      <label class="row"><span>Avoid tolls</span><input type="checkbox" name="avoidTolls" /></label>
+      <label class="row"><span>Avoid highways</span><input type="checkbox" name="avoidHighways" /></label>
+      <label class="row"><span>Carpool (use HOV lanes)</span><input type="checkbox" name="carpool" /></label>
+      <label class="row"><span>Units</span>
+        <select name="units"><option value="auto">Automatic</option><option value="imperial">Miles</option><option value="metric">Kilometers</option></select></label>
+      <label class="row"><span>Theme</span>
+        <select name="theme"><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <div class="row"><span>Saved places</span><button type="button" id="btn-clear-places" class="secondary">Clear saved places and last location</button></div>
+    </form>
+    <div class="about small muted">
+      <p>Lane advice comes from OpenStreetMap lane markings. Many streets have none. When data is missing, LaneWise says so and gives plain directions. <strong>Real signs and road markings always win.</strong></p>
+      <p>Your phone can't tell which lane you're in, so LaneWise only says which lane to be in.</p>
+      <p>Travel times are typical speeds without live traffic.</p>
+      <p id="provider-info"></p>
+    </div>
+  </section>
+
+  <script type="module" src="/src/app/main.ts"></script>
+</body>
+</html>
