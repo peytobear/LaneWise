@@ -1,3 +1,6 @@
+import { PMREMGenerator } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { sedanModel, axles, radius } from './sedan';
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight,
   DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Fog, HemisphereLight, InstancedMesh,
@@ -298,6 +301,32 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
   fleet(mergeGeometries(lights),tailLights);
   fleet(new BoxGeometry(0.44,0.185,0.05).translate(0,0.52,-2.576),new MeshBasicMaterial({color:'#e9c577'}));
   fleet(new PlaneGeometry(3.6,7.3).rotateX(-Math.PI/2).translate(0,0.027,0),shade);
+  // The full sedan is only used inside the first 14 m. Share the geometry,
+  // environment and material batches across cars and all four wheel positions.
+  const room = new RoomEnvironment(), pmrem = new PMREMGenerator(renderer);
+  const reflections = pmrem.fromScene(room,0.04);
+  room.dispose(); pmrem.dispose();
+  const detail = sedanModel();
+  function nearParts(group: typeof detail.body, capacity: number) {
+    return group.children.map(child => {
+      const source = child as Mesh;
+      const mesh = new InstancedMesh(source.geometry,source.material,capacity);
+      if (mesh.material instanceof MeshStandardMaterial) {
+        mesh.material.envMap = reflections.texture;
+        mesh.material.envMapIntensity = 0.42;
+      }
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return mesh;
+    });
+  }
+  const closeBody = nearParts(detail.body,traffic.length);
+  const closeWheel = nearParts(detail.wheel,traffic.length*4);
+  const closeShade = new InstancedMesh(new PlaneGeometry(3.65,7.35).rotateX(-Math.PI/2).translate(0,0.028,0),shade,traffic.length);
+  closeShade.frustumCulled = false;
+  scene.add(closeShade);
+  closeBody.push(closeShade);
+  const local = new Matrix4(), spin = new Matrix4(), wheelMatrix = new Matrix4();
   const paints=['#e6e3df','#e19a19','#343638','#abb0b2','#e69c10','#2d3a47','#663b38','#efebe7'];
   const colors: Color[]=[];
   const taxis = new Set<number>();
@@ -326,7 +355,7 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
       const z=-start-period*Math.floor((distance-start-length-3)/period);
       for(const mesh of meshes) mesh.position.z=z-period;
     }
-    let visible=0, roofSigns=0;
+    let visible=0, roofSigns=0, near=0, wheels=0;
     traffic.forEach(({x,start,lane},i)=>{
       const travel=lane===0 ? 0 : seconds*6+lane*8*Math.sin(3*a)+lane*3*Math.sin(6*a);
       const z=10-wrap(start+travel-distance+10)-distance;
@@ -336,10 +365,30 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
         cab.setMatrixAt(roofSigns,matrix);
         cabLight.setMatrixAt(roofSigns++,matrix);
       }
+      if (z + distance > -14 && z + distance < 0.5) {
+        for (const mesh of closeBody) {
+          mesh.setMatrixAt(near,matrix);
+          if (mesh.material === detail.paint) mesh.setColorAt(near,colors[i]!);
+        }
+        for (const axle of axles) for (const side of [-1,1]) {
+          local.makeRotationY(side < 0 ? Math.PI : 0).setPosition(side*0.807,radius,axle);
+          spin.makeRotationX(side*travel/radius);
+          wheelMatrix.multiplyMatrices(matrix,local).multiply(spin);
+          for (const mesh of closeWheel) mesh.setMatrixAt(wheels,wheelMatrix);
+          wheels++;
+        }
+        near++;
+        return;
+      }
       for(const mesh of instances) if(mesh!==cab && mesh!==cabLight) mesh.setMatrixAt(visible,matrix);
       body.setColorAt(visible,colors[i]!); roof.setColorAt(visible,colors[i]!);
       visible++;
     });
+    for(const batch of [closeBody,closeWheel]) for(const mesh of batch) {
+      mesh.count = batch === closeBody ? near : wheels;
+      mesh.instanceMatrix.needsUpdate = true;
+      if(mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
     for(const mesh of instances) {
       mesh.count=mesh===cab||mesh===cabLight ? roofSigns : visible;
       mesh.instanceMatrix.needsUpdate=true;
@@ -364,6 +413,10 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
     street.color.set('#747d8e').lerp(new Color('#fffefa'),day*(1-cover*0.16));
     stone.color.set('#7582a4').lerp(new Color('#ffffff'),day*(1-cover*0.1));
     crowd.color.copy(stone.color);
+    for (const mesh of [...closeBody,...closeWheel]) {
+      if (mesh.material instanceof MeshStandardMaterial) mesh.material.envMapIntensity = 0.12+0.36*day;
+    }
+    detail.red.color.set('#ff493a').lerp(new Color('#e41a10'),day);
     tailLights.color.set('#ff3324').lerp(new Color('#be271b'),day);
     if (opts.still) draw();
   }
@@ -409,6 +462,7 @@ export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: 
       if(on&&!opts.still) {last=performance.now(); raf=requestAnimationFrame(frame);}
     },
     destroy() {
+      reflections.dispose();
       clearInterval(clock); weather.stop(); sky.dispose();
       destroyed=true; cancelAnimationFrame(raf); observer.disconnect();
       const materials=new Set<Material>();
