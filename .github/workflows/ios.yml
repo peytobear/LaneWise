@@ -8,14 +8,20 @@ on:
     branches: [main, master]
 jobs:
   build:
-    runs-on: macos-15
+    # Capacitor 9 needs Xcode 27+ and Node 24+. The macos-15/26 images top out at Xcode 26.x;
+    # the xcode-27 image has Xcode 27.0-27.3 (27.1 default) and Node 24.
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
+      - name: Tool versions
+        run: |
+          node --version
+          xcodebuild -version
       - run: npm ci
       - run: npm test
       - run: npm run build
