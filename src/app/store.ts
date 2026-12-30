@@ -1,9 +1,9 @@
-// Settings and saved places, kept only in this browser (localStorage). Nothing leaves the
-// device except the start/end points sent to the routing and search services.
+// Settings and saved places, kept only in this browser (localStorage). See README for service data use.
 import type { Place } from '../providers/types';
 import type { Units } from '../lane/phrasing';
 
 export interface Settings {
+  localWeather: boolean;
   voice: boolean;
   /** Speech voice by name; '' picks the most natural one installed. */
   voiceName: string;
@@ -16,7 +16,7 @@ export interface Settings {
   theme: 'auto' | 'light' | 'dark';
 }
 
-const DEFAULTS: Settings = { voice: true, voiceName: '', warnFactor: 1, avoidTolls: false, avoidHighways: false, carpool: false, units: 'auto', theme: 'auto' };
+const DEFAULTS: Settings = { localWeather: false, voice: true, voiceName: '', warnFactor: 1, avoidTolls: false, avoidHighways: false, carpool: false, units: 'auto', theme: 'auto' };
 const KEY = 'lanewise.settings.v1';
 
 export function loadSettings(): Settings {

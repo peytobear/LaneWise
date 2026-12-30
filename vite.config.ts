@@ -22,7 +22,7 @@ function phoneQr(): Plugin {
 }
 
 // Content Security Policy for the built app: only our own scripts run, and the page may only
-// talk to the map, routing and search servers it uses. Not applied in dev (Vite needs inline
+// talk to the map, routing, weather and search servers it uses. Not applied in dev (Vite needs inline
 // scripts and a websocket there). If you point VITE_VALHALLA_URL / VITE_PHOTON_URL elsewhere,
 // add that host to connect-src.
 const CSP = [
@@ -32,7 +32,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://tiles.openfreemap.org",
   "font-src 'self'",
-  "connect-src 'self' https://tiles.openfreemap.org https://valhalla1.openstreetmap.de https://photon.komoot.io https://overpass-api.de",
+  "connect-src 'self' https://tiles.openfreemap.org https://valhalla1.openstreetmap.de https://photon.komoot.io https://overpass-api.de https://api.open-meteo.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",

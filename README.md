@@ -133,9 +133,10 @@ Providers sit behind interfaces in `src/providers/types.ts` (`RoutingProvider`, 
 
 ## Privacy
 
-Your location stays on the phone. Only what's needed leaves it:
+LaneWise shares limited location information with the services it uses:
 - Routing gets your start, destination, and on reroutes your current position and heading.
 - Search gets what you type and a rough location to rank nearby results.
+- Only when **Settings → Local weather** is enabled (off by default), the home scene requests cloud cover from [Open-Meteo](https://open-meteo.com/) using latitude and longitude rounded to one decimal place after a successful location fix. The free endpoint is for [non-commercial use](https://open-meteo.com/en/terms). Without a fix the sky follows the device clock.
 
 Home, Work, recent places, settings and your last location (rounded to about 100 m, so the map opens in the right place) live in the browser's local storage. Settings → *Clear saved places and last location* removes them. There are no analytics.
 

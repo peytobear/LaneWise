@@ -87,6 +87,8 @@ function locate() {
     const first = !here || here.accuracy > 1000;
     here = { coord: [p.coords.longitude, p.coords.latitude], accuracy: p.coords.accuracy };
     saveLastLocation(here.coord);
+    skyLocation = here.coord;
+    flyover?.setLocation(skyLocation);
     locStatus('');
     if (first && !$<HTMLInputElement>('search').value.trim()) renderQuick(); // show distances to recents
     if (!routes.length && (first || !lastLocation)) mapView.map.jumpTo({ center: here.coord, zoom: 13 });
@@ -565,18 +567,20 @@ function fillSettings() {
 form.addEventListener('change', () => {
   const g = (k: string) => form.elements.namedItem(k) as HTMLInputElement;
   settings = {
+    localWeather: g('localWeather').checked,
     voice: g('voice').checked, voiceName: (form.elements.namedItem('voiceName') as HTMLSelectElement).value, warnFactor: Number(g('warnFactor').value), avoidTolls: g('avoidTolls').checked,
     avoidHighways: g('avoidHighways').checked, carpool: g('carpool').checked,
     units: g('units').value as Settings['units'], theme: g('theme').value as Settings['theme'],
   };
   saveSettings(settings);
+  flyover?.setWeather(settings.localWeather);
   units = resolveUnits(settings);
   voice.enabled = settings.voice;
   voice.preferred = settings.voiceName;
   voice.pick();
   applyTheme();
 });
-$('btn-clear-places').addEventListener('click', () => { savePlaces({ recent: [] }); clearLastLocation(); renderQuick(); });
+$('btn-clear-places').addEventListener('click', () => { savePlaces({ recent: [] }); clearLastLocation(); skyLocation = null; flyover?.setLocation(null); renderQuick(); });
 $('btn-settings').addEventListener('click', () => { fillVoices(); fillSettings(); show('settings'); });
 $('btn-settings-back').addEventListener('click', () => { show('search'); renderQuick(); });
 $('provider-info').textContent = `Routing: ${routing.attribution}. Search: ${geocoder.attribution}. Map: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors.`;
@@ -584,16 +588,16 @@ $('provider-info').textContent = `Routing: ${routing.attribution}. Search: ${geo
 // ---- Boot -------------------------------------------------------------------------------
 renderQuick();
 renderFrom();
-// 3D highway flyover behind the main page. Three.js is large, so it loads after the page
+// 3D avenue flyover behind the main page. Three.js is large, so it loads after the page
 // is up; it fades in when ready and only animates while the main page is showing.
 let flyover: Flyover | null = null;
+let skyLocation: [number, number] | null = null;
 const flyHost = $('road-scene');
 const flyActive = () => !document.hidden && !$('screen-search').hidden && !$('screen-search').classList.contains('searching');
 setTimeout(() => {
   void import('./flyover').then(({ mountFlyover }) => {
     flyover = mountFlyover(flyHost, {
-      dark: document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches),
-      at: loadLastLocation(),
+      at: skyLocation, live: settings.localWeather === true,
       still: matchMedia('(prefers-reduced-motion: reduce)').matches,
     });
     if (flyover) { flyHost.classList.add('ready'); flyover.setActive(flyActive()); }
@@ -618,10 +622,10 @@ Object.assign(window, { lanewise: {
   /** Testing: jump the main-page flyover to a point in its loop (0–1). */
   flySeek: (u: number) => flyover?.seek(u),
   /** Testing: rebuild the flyover as it would look at this time, here. */
-  flyAt: async (iso: string, lon = -122.2, lat = 47.6) => {
+  flyAt: async (iso: string, lon = -122.2, lat = 47.6, cover = 0) => {
     const { mountFlyover } = await import('./flyover');
     flyover?.destroy();
-    flyover = mountFlyover(flyHost, { dark: false, at: [lon, lat], still: false, when: new Date(iso) });
+    flyover = mountFlyover(flyHost, { cover, at: [lon, lat], still: false, when: new Date(iso) });
   },
   /** Testing: show the sky as it would be at this time. */
   skyAt: (iso: string) => { mapView.skyTime = new Date(iso); mapView.sky = null; mapView.updateSky(); },

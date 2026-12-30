@@ -108,12 +108,15 @@
         <div class="seg" role="radiogroup" aria-labelledby="lbl-units"><label><input type="radio" name="units" value="auto" /><span>Auto</span></label><label><input type="radio" name="units" value="imperial" /><span>Miles</span></label><label><input type="radio" name="units" value="metric" /><span>km</span></label></div></div>
       <div class="row"><span id="lbl-theme">Theme</span>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-theme"><label><input type="radio" name="theme" value="auto" /><span>Auto</span></label><label><input type="radio" name="theme" value="light" /><span>Light</span></label><label><input type="radio" name="theme" value="dark" /><span>Dark</span></label></div></div>
+      <label class="row"><span>Local weather</span><input type="checkbox" class="switch" role="switch" name="localWeather" aria-describedby="weather-note" /></label>
+      <p id="weather-note" class="small muted">When enabled, LaneWise sends your approximate location (coordinates rounded to 0.1°) to Open-Meteo for cloud cover. The sky follows local time even when this is off.</p>
       <div class="row"><span>Saved places</span><button type="button" id="btn-clear-places" class="secondary">Clear recent places and last location</button></div>
     </form>
     <div class="about small muted">
       <p>Lane advice comes from OpenStreetMap lane markings. Many streets have none. When data is missing, LaneWise says so and gives plain directions. <strong>Real signs and road markings always win.</strong></p>
       <p>Your phone can't tell which lane you're in, so LaneWise only says which lane to be in.</p>
       <p>Travel times are typical speeds without live traffic.</p>
+      <p>Optional sky conditions use <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">weather data by Open-Meteo</a>.</p>
       <p id="provider-info"></p>
     </div>
   </section>

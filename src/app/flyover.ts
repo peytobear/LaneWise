@@ -6,7 +6,7 @@ import {
   type Material, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { sunPosition } from './sun';
+import { skyPainter, weatherFeed } from './avenueSky';
 
 function rng(seed: number) { return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646; }
 
@@ -73,19 +73,24 @@ export function rimGeometry() {
 }
 
 
-export interface Flyover { setActive(on: boolean): void; destroy(): void; /** testing: jump to a point in the loop (0–1) */ seek(u: number): void }
+export interface Flyover { setWeather(enabled: boolean): void; setLocation(at: [number, number] | null): void; setActive(on: boolean): void; destroy(): void; /** testing: jump to a point in the loop (0–1) */ seek(u: number): void }
 
-export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [number, number] | null; still: boolean; when?: Date }): Flyover | null {
+export function mountFlyover(host: HTMLElement, opts: { live?: boolean; cover?: number; at: [number, number] | null; still: boolean; when?: Date }): Flyover | null {
   let renderer: WebGLRenderer;
   try { renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); } catch { return null; }
 
   const scene=new Scene(), camera=new PerspectiveCamera(54.4,1,0.12,230);
-  const night=opts.at ? sunPosition(opts.when??new Date(),opts.at[1],opts.at[0]).elevation < -4 : opts.dark;
-  const sky=new Color(night?'#283347':'#e4e6e5');
-  scene.background=sky;
-  scene.fog=new Fog(sky,18,164);
-  scene.add(new HemisphereLight(night?'#a7c8fa':'#fffefa','#aaa69e',night?0.88:2.35));
-  const softbox=new DirectionalLight(night?'#ffd4a1':'#fffdf7',night?0.65:1.24);
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 768; skyCanvas.height = 960;
+  const paintSky = skyPainter(skyCanvas);
+  const sky = new CanvasTexture(skyCanvas);
+  sky.colorSpace = SRGBColorSpace;
+  scene.background = sky;
+  const fog = new Fog('#dee8f3',18,164);
+  scene.fog = fog;
+  const ambient = new HemisphereLight('#fffefa','#aaa69e',2.35);
+  scene.add(ambient);
+  const softbox = new DirectionalLight('#fffdf7',1.24);
   softbox.position.set(-4,9,3);
   scene.add(softbox);
   let active=true, destroyed=false, seconds=0, raf=0;
@@ -104,23 +109,12 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
     const c=document.createElement('canvas'); c.width=w; c.height=h;
     fn(c.getContext('2d')!); return c;
   }
-  const noise=rng(133);
-  const grain=canvas(192,192,c=>{
-    const pixels=c.createImageData(192,192);
-    for(let i=0;i<pixels.data.length;i+=4) {
-      const v=Math.floor(noise()*256);
-      pixels.data.set([v,v,v,255],i);
-    }
-    c.putImageData(pixels,0,0);
-  });
-  const film=document.createElement('div');
-  Object.assign(film.style,{position:'absolute',inset:'0',backgroundImage:'url('+grain.toDataURL()+')',opacity:'0.032',pointerEvents:'none'});
-  host.append(renderer.domElement,film);
+  host.append(renderer.domElement);
   const fronts=load('fronts.jpg'), road=load('road.jpg'), people=load('people.png');
   road.wrapS=road.wrapT=RepeatWrapping;
   const matte=new MeshStandardMaterial({vertexColors:true,roughness:0.88});
   const luminous=new MeshBasicMaterial({vertexColors:true});
-  const street=new MeshBasicMaterial({map:road,color:night?'#747d8e':'#fffefa'});
+  const street=new MeshBasicMaterial({map:road});
   const stone=new MeshBasicMaterial({map:fronts,vertexColors:true});
   const crowd=new MeshBasicMaterial({map:people,alphaTest:0.38,vertexColors:true,side:DoubleSide});
   const batches=new Map<Material,BufferGeometry[]>();
@@ -181,7 +175,7 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
         const z=-(j+0.5)*58/6, w=58/6;
         const id=(j+b+(side===1?1:2))%4;
         const extra=Math.floor(rand()*4), h=17+extra*3.8;
-        const tint=night?'#92919d':['#ede7df','#d9d5cd','#f2efe9','#dedddb'][Math.floor(rand()*4)]!;
+        const tint=['#ede7df','#d9d5cd','#f2efe9','#dedddb'][Math.floor(rand()*4)]!;
         box(side*17,h/2,z,12,h,w,['#784f40','#b7a892','#67463c','#9c8167'][id]!);
         if (j===0) {
           // Return the facade around the corner onto the cross street.
@@ -221,7 +215,7 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
       for(let i=0;i<53;i++) {
         const n=Math.floor(rand()*8), u=edge[n]!, du=edge[n+1]!-u;
         const h=1.58+rand()*0.36, x=side*(7.72+rand()*2.93), z=-0.6-i*1.065-rand()*0.47;
-        part(crowd,panel(h*du*2.99,h,u,0,du,1).rotateY(-side*0.48),x,0.14+h/2,z,night?'#9696a8':'#ebe7de');
+        part(crowd,panel(h*du*2.99,h,u,0,du,1).rotateY(-side*0.48),x,0.14+h/2,z,'#ebe7de');
         part(shade,panel(1.1,0.89).rotateX(-Math.PI/2),x,0.153,z);
       }
       for(const z of [-2,-27,-56]) {
@@ -300,7 +294,8 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
   const cab=fleet(new BoxGeometry(0.73,0.255,0.36).translate(0,1.62,-0.36),new MeshStandardMaterial({color:'#27282b'}));
   const cabLight=fleet(new BoxGeometry(0.55,0.145,0.38).translate(0,1.62,-0.36),new MeshBasicMaterial({color:'#ffefbb'}));
   fleet(mergeGeometries(wheelParts),new MeshStandardMaterial({color:'#1a1919'}));
-  fleet(mergeGeometries(lights),new MeshBasicMaterial({color:night?'#ff3324':'#be271b'}));
+  const tailLights = new MeshBasicMaterial();
+  fleet(mergeGeometries(lights),tailLights);
   fleet(new BoxGeometry(0.44,0.185,0.05).translate(0,0.52,-2.576),new MeshBasicMaterial({color:'#e9c577'}));
   fleet(new PlaneGeometry(3.6,7.3).rotateX(-Math.PI/2).translate(0,0.027,0),shade);
   const paints=['#e6e3df','#e19a19','#343638','#abb0b2','#e69c10','#2d3a47','#663b38','#efebe7'];
@@ -324,6 +319,8 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
     camera.position.set(x,1.74+0.025*Math.sin(13*a),-distance);
     camera.lookAt(x+drift*0.18,3.7,-distance-16);
     camera.rotateZ(-0.012*Math.sin(5*a));
+    // Follow the vanishing point as the camera pans along the avenue.
+    sky.offset.x = drift * 0.18 / (16 * camera.aspect * 2 * Math.tan(camera.fov * Math.PI / 360));
     for(const {index,meshes} of chunks) {
       const start=index*length;
       const z=-start-period*Math.floor((distance-start-length-3)/period);
@@ -350,13 +347,34 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
     }
     renderer.render(scene,camera);
   }
+  let live = opts.live === true;
+  let location = opts.at;
+  const weather = weatherFeed(refreshSky);
+  function refreshSky() {
+    if (destroyed || !active) return;
+    if (!opts.when) weather.update(live ? location : null);
+    const { day, palette, cover } = paintSky(opts.when ?? new Date(), location, opts.cover ?? weather.cover(), camera.aspect);
+    sky.needsUpdate = true;
+    fog.color.set(palette.fog).lerp(new Color(palette.sky),0.20 + palette.glow*0.35).lerp(new Color('#bbc2ca'), cover * day * 0.65);
+    fog.far = 205 - cover * 48;
+    ambient.color.set('#98b4ed').lerp(new Color('#fffefa'), day);
+    ambient.intensity = 0.84 + 1.53*day;
+    softbox.color.set('#fffdf7').lerp(new Color('#ffb373'), palette.glow*(1-cover));
+    softbox.intensity = 0.55 + day*(1.17 - 0.95*cover);
+    street.color.set('#747d8e').lerp(new Color('#fffefa'),day*(1-cover*0.16));
+    stone.color.set('#7582a4').lerp(new Color('#ffffff'),day*(1-cover*0.1));
+    crowd.color.copy(stone.color);
+    tailLights.color.set('#ff3324').lerp(new Color('#be271b'),day);
+    if (opts.still) draw();
+  }
+  const clock = opts.when ? undefined : setInterval(refreshSky, 60_000);
   let ratio=Math.min(devicePixelRatio,1.75);
   function resize() {
     const w=host.clientWidth,h=host.clientHeight;
     if(!w||!h) return;
     renderer.setPixelRatio(ratio); renderer.setSize(w,h,false);
     camera.aspect=w/h; camera.updateProjectionMatrix();
-    if(opts.still||!active) draw();
+    refreshSky();
   }
   const observer=new ResizeObserver(resize);
   observer.observe(host); resize();
@@ -373,13 +391,25 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
   draw();
   if(!opts.still) raf=requestAnimationFrame(frame);
   return {
+    setWeather(enabled) {
+      live = enabled;
+      if (!live) weather.update(null);
+      refreshSky();
+    },
+    setLocation(at) {
+      location = at;
+      if (!at) weather.update(null);
+      refreshSky();
+    },
     seek(u) { seconds=u*loop; draw(); },
     setActive(on) {
       if(active===on) return;
       active=on; cancelAnimationFrame(raf);
+      if(on) refreshSky();
       if(on&&!opts.still) {last=performance.now(); raf=requestAnimationFrame(frame);}
     },
     destroy() {
+      clearInterval(clock); weather.stop(); sky.dispose();
       destroyed=true; cancelAnimationFrame(raf); observer.disconnect();
       const materials=new Set<Material>();
       scene.traverse(obj=>{
@@ -389,7 +419,7 @@ export function mountFlyover(host: HTMLElement, opts: { dark: boolean; at: [numb
         }
       });
       materials.forEach(m=>m.dispose()); textures.forEach(t=>t.dispose());
-      renderer.dispose(); renderer.domElement.remove(); film.remove();
+      renderer.dispose(); renderer.domElement.remove();
     },
   };
 }
