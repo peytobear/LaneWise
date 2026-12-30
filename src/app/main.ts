@@ -60,10 +60,10 @@ function renderNatural() {
   if (n) prog.style.setProperty('--p', String(n.progress));
   $('natural-status').textContent = naturalNotice ? naturalNotice
     : !n || n.status === 'off' ? ''
-    : n.status === 'downloading' ? `Downloading the voice… ${Math.round(n.progress * 100)}%. Directions use the current voice until it's ready.`
-    : n.status === 'loading' ? 'Getting the voice ready…'
+    : n.status === 'downloading' ? `Downloading Koroko… ${Math.round(n.progress * 100)}%. Directions use the current voice until it's ready.`
+    : n.status === 'loading' ? 'Getting Koroko ready…'
     : n.status === 'ready' ? 'Ready. Upcoming directions are prepared ahead of time; if one isn\'t ready in time, the current voice says it, so you\'re never late.'
-    : `Couldn't load the natural voice (${n.error}). Directions use the current voice.`;
+    : `Couldn't load Koroko (${n.error}). Directions use the current voice.`;
 }
 const lastLocation = loadLastLocation();
 const mapView = new MapView($('map'), lastLocation ?? undefined);
@@ -604,7 +604,7 @@ $('btn-natural-forget').addEventListener('click', () => {
   void natural?.forget();
   settings = { ...settings, naturalVoice: false }; saveSettings(settings);
   voice.useNatural(null); fillSettings();
-  naturalNotice = 'Removed. Turn Natural voice on again to re-download it.'; renderNatural();
+  naturalNotice = 'Removed. Turn Koroko voice on again to re-download it.'; renderNatural();
 });
 const segments = [...document.querySelectorAll<HTMLElement>('.seg')].map(initSegmented);
 function fillSettings() {
@@ -653,7 +653,7 @@ renderFrom();
   if (settings.naturalVoice && localStorage.getItem('lanewise.natural.loading')) {
     localStorage.removeItem('lanewise.natural.loading');
     settings = { ...settings, naturalVoice: false }; saveSettings(settings);
-    naturalNotice = 'The natural voice was turned off: the app closed unexpectedly while loading it last time, possibly from low memory. You can try again.';
+    naturalNotice = 'Koroko was turned off: the app closed unexpectedly while loading it last time, possibly from low memory. You can try again.';
   }
   if (settings.naturalVoice) setTimeout(() => { if (settings.naturalVoice && !natural) void setNatural(true); }, 1500);
 }
