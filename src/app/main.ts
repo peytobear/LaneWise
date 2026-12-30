@@ -5,6 +5,7 @@ import { summarizeRoute } from '../lane/planner';
 import { maneuverPhrase, shortDistance, type Units } from '../lane/phrasing';
 import { PhotonProvider } from '../providers/photon';
 import type { NavRoute, Place } from '../providers/types';
+import { speedLimitAt } from '../providers/types';
 import { ValhallaProvider } from '../providers/valhalla';
 import { SCENARIOS } from '../sim/scenarios';
 import { DriveSimulator, type Fix } from '../sim/simulator';
@@ -374,6 +375,7 @@ async function startDrive(simulate: boolean) {
   mapView.showRoutes([r], 0, summarizeRoute(r.model, settings).trickySpots.map((t) => ({ coord: r.approachCoords[t.approachIndex]!, kind: t.kind })));
   mapView.following = true;
   mapView.setDriving(true);
+  lastSky = 0;
   updateDriveInsets();
   $('btn-recenter').hidden = true;
   session = new NavSession(r, destination.coord, {
@@ -456,12 +458,37 @@ function renderDrive(u: NavUpdate) {
   $('st-left').textContent = fmtDuration(u.timeLeft);
   $('st-dist').textContent = shortDistance(u.distanceLeft, units);
   const sp = units === 'imperial' ? u.fix.speed * 2.23694 : u.fix.speed * 3.6;
-  $('st-speed').textContent = String(Math.round(sp));
-  $('st-speed-unit').textContent = units === 'imperial' ? 'mph' : 'km/h';
+  renderSpeed(sp, speedLimitAt(u.route.speedLimits, state.pos), units === 'imperial');
 
   const now = performance.now();
+  if (now - lastSky > 60000) { mapView.updateSky(u.snapped); lastSky = now; }
   mapView.follow(u.snapped, u.heading, now - lastRender, u.fix.speed);
   lastRender = now;
+}
+
+/** Your speed in a ring that fills towards the posted limit; red and pulsing when over. */
+let lastSky = 0;
+function renderSpeed(speed: number, limitKmh: number | null, mph: boolean) {
+  const shown = Math.round(speed);
+  $('st-speed').textContent = String(shown);
+  $('st-speed-unit').textContent = mph ? 'mph' : 'km/h';
+  const box = $('speedo'), sign = $('limit');
+  // OSM stores limits in km/h; US limits come back as e.g. 56 for 35 mph, so round to 5 mph.
+  const limit = limitKmh == null ? null : mph ? Math.round(limitKmh / 1.609344 / 5) * 5 : Math.round(limitKmh);
+  const over = limit != null && shown > limit + (mph ? 2 : 3);
+  box.classList.toggle('has-limit', limit != null);
+  box.classList.toggle('over', over);
+  box.classList.toggle('near', limit != null && !over && shown > limit - (mph ? 3 : 5));
+  box.style.setProperty('--p', limit ? String(Math.min(1, speed / limit)) : '0');
+  const unitWords = mph ? 'miles per hour' : 'kilometres per hour';
+  if (limit == null) { sign.hidden = true; box.setAttribute('aria-label', `Speed ${shown} ${unitWords}`); return; }
+  if (sign.hidden || $('limit-val').textContent !== String(limit)) {
+    sign.hidden = false;
+    sign.className = 'limit ' + (mph ? 'us' : 'round');
+    $('limit-val').textContent = String(limit);
+    sign.style.animation = 'none'; void sign.offsetWidth; sign.style.animation = ''; // replay the pop-in
+  }
+  box.setAttribute('aria-label', `Speed ${shown}, limit ${limit} ${unitWords}`);
 }
 
 // Tell the map how much of the screen the driving panels cover, so the car sits just above
@@ -568,4 +595,8 @@ locate();
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeApp) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Exposed for the simulator page and debugging in the console.
-Object.assign(window, { lanewise: { openDemo, startDrive } });
+Object.assign(window, { lanewise: {
+  openDemo, startDrive,
+  /** Testing: show the sky as it would be at this time. */
+  skyAt: (iso: string) => { mapView.skyTime = new Date(iso); mapView.sky = null; mapView.updateSky(); },
+} });

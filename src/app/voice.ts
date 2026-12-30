@@ -10,6 +10,10 @@
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import type { Utterance } from '../lane/guidance';
 import { isNativeApp } from './native';
+import { Ducker, nativeDuck } from './duck';
+
+/** iPhone app: music is lowered only while a prompt is spoken. */
+const ducker = new Ducker(nativeDuck);
 
 export interface VoiceOption { name: string; lang: string; score: number; label: string }
 
@@ -110,10 +114,10 @@ export class Voice {
     // Natural voices sound best at their own pace; older voices a touch slower.
     const rate = this.voice && scoreVoice(this.voice) >= 70 ? 1 : 0.95;
     if (isNativeApp) {
-      TextToSpeech.speak({
+      void ducker.around(() => TextToSpeech.speak({
         text: u.text, lang: this.voice?.lang ?? 'en-US', rate, pitch: 1, volume: 1,
         voice: this.voice?.index ?? -1, queueStrategy: flush ? 0 : 1, category: 'playback',
-      }).catch(() => {});
+      }));
       return;
     }
     if (!this.synth) return;
@@ -135,7 +139,7 @@ export class Voice {
   }
 
   stop() {
-    if (isNativeApp) TextToSpeech.stop().catch(() => {});
+    if (isNativeApp) TextToSpeech.stop().catch(() => {}).finally(() => ducker.restore());
     else this.synth?.cancel();
   }
 }

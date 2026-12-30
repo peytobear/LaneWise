@@ -73,7 +73,10 @@
         <div class="trip-main"><span id="st-left" class="stat"></span> <span id="st-dist" class="muted"></span></div>
         <div class="muted small"><span id="st-eta"></span> <span id="st-eta-label"></span></div>
       </div>
-      <div class="speed" aria-label="Speed"><span id="st-speed"></span><span id="st-speed-unit"></span></div>
+      <div id="speedo" class="speedo" role="img" aria-label="Speed">
+        <div class="speed"><span id="st-speed"></span><span id="st-speed-unit"></span></div>
+        <div id="limit" class="limit" hidden><span class="limit-cap">LIMIT</span><span id="limit-val"></span></div>
+      </div>
       <button id="btn-mute" class="icon-btn toggle" aria-pressed="false" aria-label="Mute voice">🔊</button>
       <button id="btn-end" class="danger end-btn">End</button>
       <span id="sim-controls" class="sim-controls" hidden>

@@ -5,7 +5,7 @@ import { decodePolyline, haversine, Line, type LonLat } from '../geo/geo';
 import { movementFromAngle } from '../lane/movement';
 import { parseAccessLanes, parseTurn } from '../lane/osm';
 import type { Approach, Lane, Movement } from '../lane/types';
-import type { NavRoute, NavStep, RouteRequest, RoutingProvider } from './types';
+import type { NavRoute, NavStep, RouteRequest, RoutingProvider , SpeedLimit } from './types';
 
 export const FOSSGIS_VALHALLA = 'https://valhalla1.openstreetmap.de';
 const OVERPASS = 'https://overpass-api.de/api/interpreter';
@@ -17,6 +17,8 @@ interface OsrmRoute { distance: number; duration: number; geometry: string; legs
 
 export interface TraceEdge {
   way_id: number; lane_count?: number; forward?: boolean; road_class?: string; speed?: number; names?: string[];
+  /** Legal limit in km/h from OpenStreetMap's maxspeed; missing or 0 when unknown. */
+  speed_limit?: number;
   begin_shape_index: number; end_shape_index: number; end_node?: { traffic_signal?: boolean };
 }
 export interface Enrichment {
@@ -108,6 +110,7 @@ export function parseValhallaRoute(r: OsrmRoute, id: string, enr: Enrichment = {
     summary, steps: navSteps, approachCoords,
     model: { approaches, length: line.length },
     enrichment: { signals: !!enr.edges, crossStreets: !!enr.crossNames, laneAccess: !!enr.wayTags },
+    speedLimits: speedLimitsFrom(enr),
   };
 }
 
@@ -217,7 +220,7 @@ export class ValhallaProvider implements RoutingProvider {
   private async traceAttributes(r: OsrmRoute, signal?: AbortSignal) {
     const ta = await postJSON<{ shape: string; edges: TraceEdge[] }>(`${this.base}/trace_attributes`, {
       encoded_polyline: r.geometry, shape_match: 'edge_walk', costing: 'auto',
-      filters: { attributes: ['edge.way_id', 'edge.lane_count', 'edge.forward', 'edge.road_class', 'edge.speed', 'edge.names', 'edge.begin_shape_index', 'edge.end_shape_index', 'node.traffic_signal', 'shape'], action: 'include' },
+      filters: { attributes: ['edge.way_id', 'edge.lane_count', 'edge.forward', 'edge.road_class', 'edge.speed', 'edge.names', 'edge.speed_limit', 'edge.begin_shape_index', 'edge.end_shape_index', 'node.traffic_signal', 'shape'], action: 'include' },
     }, signal, 12000);
     return { shape: decodePolyline(ta.shape, 6), edges: ta.edges };
   }
@@ -263,4 +266,22 @@ export class ValhallaProvider implements RoutingProvider {
       clearTimeout(timer);
     }
   }
+}
+
+/** Speed limits along the route as distance ranges, merged where the limit doesn't change. */
+export function speedLimitsFrom(enr: Enrichment): SpeedLimit[] {
+  if (!enr.shape?.length || !enr.edges?.length) return [];
+  const cum = [0];
+  for (let i = 1; i < enr.shape.length; i++) cum.push(cum[i - 1]! + haversine(enr.shape[i - 1]!, enr.shape[i]!));
+  const out: SpeedLimit[] = [];
+  for (const e of enr.edges) {
+    const kmh = e.speed_limit ?? 0;
+    const from = cum[e.begin_shape_index], to = cum[e.end_shape_index];
+    if (from === undefined || to === undefined || to <= from) continue;
+    if (!(kmh > 0 && kmh < 200)) continue; // 0 = unknown; 255 is Valhalla's "no data"/unlimited marker
+    const last = out[out.length - 1];
+    if (last && last.kmh === kmh && Math.abs(last.to - from) < 1) last.to = to;
+    else out.push({ from, to, kmh });
+  }
+  return out;
 }

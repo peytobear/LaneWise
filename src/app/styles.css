@@ -281,3 +281,46 @@ input.switch:focus-visible, .seg input:focus-visible + span, .menu-item:focus-vi
   .car.drive-left:nth-child(1) { transform: translateX(30cqw); } .car.drive-left:nth-child(2) { transform: translateX(62cqw); }
 }
 @media (min-width: 720px) { .road-scene { width: 460px; right: auto; } }
+
+/* ---- Speed and speed limit, as one gauge ------------------------------------------------- */
+/* Your speed sits in a ring that fills up towards the posted limit (green), and turns red and
+   pulses when you're over it. The limit sign is clipped onto the ring's corner: a US-style
+   white rectangle for mph, a red-rimmed circle for km/h. */
+.speedo { position: relative; flex: none; width: 56px; height: 56px; --p: 0; --ring: var(--muted); }
+.speedo .speed { position: absolute; inset: 0; width: auto; height: auto; border: 0; border-radius: 50%;
+  background: conic-gradient(var(--ring) calc(var(--p) * 1turn), var(--line) 0);
+  transition: --p .6s var(--ease-out); }
+.speedo .speed::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: var(--card, var(--bg)); }
+.speedo .speed > span { position: relative; }
+.speedo #st-speed { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.speedo #st-speed-unit { font-size: 9px; color: var(--muted); margin-top: 1px; }
+.speedo .speed { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.speedo.has-limit { --ring: #16a34a; }
+.speedo.near { --ring: #f59e0b; }
+.speedo.over { --ring: #dc2626; }
+.speedo.over #st-speed { color: #dc2626; }
+.speedo.over .speed { animation: over-pulse 1s ease-in-out infinite; }
+@keyframes over-pulse { 50% { box-shadow: 0 0 0 5px rgba(220,38,38,.25); } }
+@property --p { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+.limit { position: absolute; top: -14px; right: -12px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #fff; color: #111; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.3); animation: limit-in .35s var(--spring, ease-out); }
+.limit.us { width: 28px; height: 34px; border: 2px solid #111; border-radius: 5px; }
+.limit.us .limit-cap { font-size: 6px; font-weight: 800; letter-spacing: .02em; margin-bottom: 1px; }
+.limit.us #limit-val { font-size: 15px; font-weight: 800; }
+.limit.round { width: 32px; height: 32px; border: 4px solid #dc2626; border-radius: 50%; }
+.limit.round .limit-cap { display: none; }
+.limit.round #limit-val { font-size: 13px; font-weight: 800; }
+@keyframes limit-in { from { transform: scale(.4); opacity: 0; } }
+.speedo.over .limit { animation: limit-nudge 1s ease-in-out infinite; }
+@keyframes limit-nudge { 50% { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .speedo.over .speed, .speedo.over .limit { animation: none; } }
+
+/* ---- Real sky while driving ------------------------------------------------------------- */
+/* Painted behind the map canvas, which is transparent above the horizon. Colours come from
+   the sun's real height where you are (sun.ts); the glow sits where the sun actually is. */
+#map.has-sky { background:
+  radial-gradient(ellipse 70% 120px at var(--sun-x, 50%) var(--horizon, -100px),
+    color-mix(in srgb, var(--sky-horizon) calc(var(--sky-glow, 0) * var(--sun-glow, 1) * 100%), transparent) 0, transparent 100%),
+  linear-gradient(180deg, var(--sky-top) 0, var(--sky) calc(var(--horizon, 0px) - 140px), var(--sky-horizon) var(--horizon, 0px));
+  transition: background-color 2s; }

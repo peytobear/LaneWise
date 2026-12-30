@@ -7,9 +7,12 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 maplibregl.setWorkerUrl(workerUrl);
 import type { LonLat } from '../geo/geo';
 import type { NavRoute } from '../providers/types';
+import { skyColors, sunPosition, type SkyColors } from './sun';
 
 const STYLE_LIGHT = 'https://tiles.openfreemap.org/styles/liberty';
 const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
+/** Tilt while driving: enough to see the road ahead and a strip of real sky above it. */
+export const DRIVE_PITCH = 76;
 
 function blankStyle(dark: boolean): StyleSpecification {
   return {
@@ -41,6 +44,7 @@ export class MapView {
       zoom: start ? 12 : 3,
       attributionControl: { compact: true },
       pitchWithRotate: false,
+      maxPitch: 80,
     });
     const el = document.createElement('div');
     el.className = 'me';
@@ -119,6 +123,42 @@ export class MapView {
   }
 
   /** While driving, 3D buildings are hidden: at a low, tilted view they hide the road ahead. */
+  /** The real sky for where the map is and the time now (or a set time, for testing). */
+  sky: SkyColors | null = null;
+  skyTime: Date | null = null;
+  updateSky(at?: LonLat) {
+    const [lon, lat] = at ?? this.map.getCenter().toArray();
+    const { elevation, azimuth, morning } = sunPosition(this.skyTime ?? new Date(), lat, lon);
+    this.sunAzimuth = azimuth;
+    this.sky = skyColors(elevation, morning);
+    this.applySky();
+  }
+  private sunAzimuth = 180;
+  /** The sky is a CSS gradient behind the (transparent above the horizon) map canvas. */
+  private applySky() {
+    if (!this.sky) return;
+    const s = this.sky, st = this.map.getContainer().style;
+    st.setProperty('--sky-top', s.top); st.setProperty('--sky', s.sky);
+    st.setProperty('--sky-horizon', s.horizon); st.setProperty('--sky-glow', String(s.glow));
+    this.map.getContainer().classList.add('has-sky');
+    document.documentElement.dataset.sky = s.phase;
+  }
+  /** Where the horizon and the sun are on screen for the current camera. */
+  private placeSky(pitch: number, bearing: number, top: number, bottom: number) {
+    const el = this.map.getContainer(), h = el.clientHeight;
+    const fov = (this.map as unknown as { transform?: { fov?: number } }).transform?.fov ?? 36.87;
+    const f = h / 2 / Math.tan((fov / 2) * Math.PI / 180); // focal length in px
+    const cy = top + (h - top - bottom) / 2; // MapLibre aims the camera at the padded centre
+    const horizon = cy - f * Math.tan(((90 - pitch) * Math.PI) / 180);
+    el.style.setProperty('--horizon', `${Math.round(horizon)}px`);
+    // Sun left/right of straight ahead, clamped to just off the screen edges.
+    let rel = ((this.sunAzimuth - bearing + 540) % 360) - 180;
+    const behind = Math.abs(rel) > 90;
+    rel = Math.max(-60, Math.min(60, rel));
+    el.style.setProperty('--sun-x', `${50 + (rel / 40) * 50}%`);
+    el.style.setProperty('--sun-glow', behind ? '0.35' : '1');
+  }
+
   private driving = false;
   setDriving(on: boolean) { this.driving = on; this.applyDriving(); }
   private applyDriving() {
@@ -145,7 +185,8 @@ export class MapView {
     const carY = h - bottom - Math.max(90, h * 0.14); // where the car sits on screen
     const top = Math.max(this.insets.top, 2 * carY - h + bottom);
     const zoom = 18.6 - Math.min(1.3, Math.max(0, speed - 12) * 0.075); // 18.6 in town, ~17.3 on highways
-    this.map.easeTo({ center: coord, bearing: heading, pitch: 62, zoom, duration: Math.min(ms, 1000), easing: (t: number) => t, padding: { top, bottom, left: 0, right: 0 } });
+    this.placeSky(DRIVE_PITCH, heading, top, bottom);
+    this.map.easeTo({ center: coord, bearing: heading, pitch: DRIVE_PITCH, zoom, duration: Math.min(ms, 1000), easing: (t: number) => t, padding: { top, bottom, left: 0, right: 0 } });
   }
 
   resetView() {

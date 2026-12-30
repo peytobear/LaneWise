@@ -41,6 +41,8 @@ export interface NavRoute {
   model: RouteModel;
   /** Which optional lookups succeeded. Missing ones lower lane confidence and are shown. */
   enrichment: { signals: boolean; crossStreets: boolean; laneAccess: boolean };
+  /** Posted speed limits along the route (distance from the start, in metres). Gaps = unknown. */
+  speedLimits?: SpeedLimit[];
 }
 
 export interface RoutingProvider {
@@ -66,4 +68,17 @@ export interface GeocodingProvider {
   /** localKm: only return places within about this distance of `near`. */
   search(query: string, near?: LonLat, signal?: AbortSignal, localKm?: number): Promise<Place[]>;
   reverse(p: LonLat, signal?: AbortSignal): Promise<Place | null>;
+}
+
+export interface SpeedLimit { from: number; to: number; kmh: number }
+
+/** The posted limit at a distance along the route, or null where OpenStreetMap doesn't say. */
+export function speedLimitAt(limits: SpeedLimit[] | undefined, pos: number): number | null {
+  if (!limits?.length) return null;
+  let lo = 0, hi = limits.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1, s = limits[mid]!;
+    if (pos < s.from) hi = mid - 1; else if (pos >= s.to) lo = mid + 1; else return s.kmh;
+  }
+  return null;
 }
