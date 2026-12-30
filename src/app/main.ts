@@ -367,10 +367,13 @@ async function startDrive(simulate: boolean) {
   $('btn-sim-miss').hidden = isDemo; // demos have no real roads to reroute on
   $('btn-sim-speed').textContent = '1×';
   $('btn-sim-pause').textContent = 'Pause';
-  $('btn-mute').textContent = voice.enabled ? 'Mute' : 'Unmute';
+  $('btn-mute').textContent = voice.enabled ? '🔊' : '🔇';
+  $('btn-mute').setAttribute('aria-label', voice.enabled ? 'Mute voice' : 'Unmute voice');
   $('btn-mute').setAttribute('aria-pressed', String(!voice.enabled));
   mapView.showRoutes([r], 0, summarizeRoute(r.model, settings).trickySpots.map((t) => ({ coord: r.approachCoords[t.approachIndex]!, kind: t.kind })));
   mapView.following = true;
+  mapView.setDriving(true);
+  updateDriveInsets();
   $('btn-recenter').hidden = true;
   session = new NavSession(r, destination.coord, {
     units, carpool: settings.carpool, warnFactor: settings.warnFactor, quickTurnGap: 600,
@@ -448,7 +451,7 @@ function renderDrive(u: NavUpdate) {
 
   const eta = new Date(Date.now() + u.timeLeft * 1000);
   $('st-eta').textContent = eta.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  $('st-eta-label').textContent = u.route.durationHasTraffic ? 'arrival' : 'arrival, no traffic';
+  $('st-eta-label').textContent = 'arrival';
   $('st-left').textContent = fmtDuration(u.timeLeft);
   $('st-dist').textContent = shortDistance(u.distanceLeft, units);
   const sp = units === 'imperial' ? u.fix.speed * 2.23694 : u.fix.speed * 3.6;
@@ -456,16 +459,23 @@ function renderDrive(u: NavUpdate) {
   $('st-speed-unit').textContent = units === 'imperial' ? 'mph' : 'km/h';
 
   const now = performance.now();
-  mapView.follow(u.snapped, u.heading, now - lastRender);
+  mapView.follow(u.snapped, u.heading, now - lastRender, u.fix.speed);
   lastRender = now;
 }
+
+// Tell the map how much of the screen the driving panels cover, so the car sits just above
+// the bottom bar and the route ahead fills the rest.
+const updateDriveInsets = () => mapView.setInsets($('screen-drive').querySelector<HTMLElement>('.drive-top')!.offsetHeight, $('screen-drive').querySelector<HTMLElement>('.drive-bottom')!.offsetHeight);
+new ResizeObserver(updateDriveInsets).observe($('screen-drive').querySelector('.drive-top')!);
+new ResizeObserver(updateDriveInsets).observe($('screen-drive').querySelector('.drive-bottom')!);
 
 $('map').addEventListener('unfollow', () => { if (session) $('btn-recenter').hidden = false; });
 $('btn-recenter').addEventListener('click', () => { mapView.following = true; $('btn-recenter').hidden = true; });
 $('btn-mute').addEventListener('click', () => {
   voice.enabled = !voice.enabled;
   if (!voice.enabled) voice.stop();
-  $('btn-mute').textContent = voice.enabled ? 'Mute' : 'Unmute';
+  $('btn-mute').textContent = voice.enabled ? '🔊' : '🔇';
+  $('btn-mute').setAttribute('aria-label', voice.enabled ? 'Mute voice' : 'Unmute voice');
   $('btn-mute').setAttribute('aria-pressed', String(!voice.enabled));
 });
 $('btn-sim-pause').addEventListener('click', () => { if (!sim) return; sim.paused = !sim.paused; $('btn-sim-pause').textContent = sim.paused ? 'Resume' : 'Pause'; });
@@ -484,6 +494,7 @@ function endDrive() {
   voice.stop();
   releaseScreen?.(); releaseScreen = null;
   mapView.following = false;
+  mapView.setDriving(false);
   mapView.resetView();
   show('preview');
   renderPreview();

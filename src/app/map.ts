@@ -46,7 +46,7 @@ export class MapView {
     el.className = 'me';
     el.innerHTML = '<svg viewBox="0 0 40 40"><path d="M20 4 L33 34 L20 27 L7 34 Z"/></svg>';
     this.me = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' });
-    this.map.on('style.load', () => this.addLayers());
+    this.map.on('style.load', () => { this.addLayers(); this.applyDriving(); });
     this.map.on('dragstart', () => { this.following = false; container.dispatchEvent(new CustomEvent('unfollow')); });
   }
 
@@ -118,10 +118,34 @@ export class MapView {
     this.me.setLngLat(coord).setRotation(heading).addTo(this.map);
   }
 
-  follow(coord: LonLat, heading: number, ms: number) {
+  /** While driving, 3D buildings are hidden: at a low, tilted view they hide the road ahead. */
+  private driving = false;
+  setDriving(on: boolean) { this.driving = on; this.applyDriving(); }
+  private applyDriving() {
+    const style = this.map.getStyle();
+    for (const l of style?.layers ?? []) {
+      if (l.type === 'fill-extrusion') this.map.setLayoutProperty(l.id, 'visibility', this.driving ? 'none' : 'visible');
+    }
+  }
+
+  /** Space covered by the driving screen's top and bottom panels, in pixels. */
+  private insets = { top: 0, bottom: 0 };
+  setInsets(top: number, bottom: number) { this.insets = { top, bottom }; }
+
+  /**
+   * Driving view: close in and tilted, with the car low on the screen (just above the bottom
+   * panel) so most of the map shows the road ahead. Zooms out a little at highway speed so
+   * the next turn still comes into view in time.
+   */
+  follow(coord: LonLat, heading: number, ms: number, speed = 0) {
     this.showMe(coord, heading);
     if (!this.following) return;
-    this.map.easeTo({ center: coord, bearing: heading, pitch: 50, zoom: 17, duration: Math.min(ms, 1000), easing: (t: number) => t, padding: { top: 260, bottom: 60, left: 0, right: 0 } });
+    const h = this.map.getContainer().clientHeight;
+    const bottom = this.insets.bottom;
+    const carY = h - bottom - Math.max(90, h * 0.14); // where the car sits on screen
+    const top = Math.max(this.insets.top, 2 * carY - h + bottom);
+    const zoom = 18.6 - Math.min(1.3, Math.max(0, speed - 12) * 0.075); // 18.6 in town, ~17.3 on highways
+    this.map.easeTo({ center: coord, bearing: heading, pitch: 62, zoom, duration: Math.min(ms, 1000), easing: (t: number) => t, padding: { top, bottom, left: 0, right: 0 } });
   }
 
   resetView() {

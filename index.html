@@ -68,20 +68,18 @@
     </div>
     <button id="btn-recenter" class="float-btn" hidden>Re-center</button>
     <div class="drive-bottom">
-      <div class="stats">
-        <div><div id="st-eta" class="stat"></div><div class="muted small" id="st-eta-label">arrival</div></div>
-        <div><div id="st-left" class="stat"></div><div class="muted small" id="st-dist"></div></div>
-        <div><div id="st-speed" class="stat"></div><div class="muted small" id="st-speed-unit"></div></div>
+      <div class="trip">
+        <div class="trip-main"><span id="st-left" class="stat"></span> <span id="st-dist" class="muted"></span></div>
+        <div class="muted small"><span id="st-eta"></span> <span id="st-eta-label"></span></div>
       </div>
-      <div class="drive-buttons">
-        <button id="btn-mute" class="secondary toggle" aria-pressed="false">Mute</button>
-        <span id="sim-controls" hidden>
-          <button id="btn-sim-pause" class="secondary">Pause</button>
-          <button id="btn-sim-speed" class="secondary">1×</button>
-          <button id="btn-sim-miss" class="secondary">Miss turn</button>
-        </span>
-        <button id="btn-end" class="danger">End</button>
-      </div>
+      <div class="speed" aria-label="Speed"><span id="st-speed"></span><span id="st-speed-unit"></span></div>
+      <button id="btn-mute" class="icon-btn toggle" aria-pressed="false" aria-label="Mute voice">🔊</button>
+      <button id="btn-end" class="danger end-btn">End</button>
+      <span id="sim-controls" class="sim-controls" hidden>
+        <button id="btn-sim-pause" class="secondary">Pause</button>
+        <button id="btn-sim-speed" class="secondary">1×</button>
+        <button id="btn-sim-miss" class="secondary">Miss turn</button>
+      </span>
     </div>
   </section>
 

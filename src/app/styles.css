@@ -197,3 +197,36 @@ input.switch:focus-visible, .seg input:focus-visible + span, .menu-item:focus-vi
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
   button:active:not(:disabled) { transform: none; }
 }
+
+/* ---- Driving: the map gets most of the screen -------------------------------------------- */
+.drive-top { padding: calc(env(safe-area-inset-top) + 6px) 10px 8px; border-radius: 0 0 16px 16px; }
+.maneuver { gap: 10px; }
+.man-icon { width: 54px; height: 54px; border-radius: 12px; }
+.man-icon .arrow { width: 42px; height: 48px; }
+.man-dist { font-size: 30px; }
+.man-road { font-size: 18px; }
+.lane-strip { margin-top: 8px; }
+.lanes { gap: 5px; }
+.lane { min-height: 0; padding: 4px 2px 3px; border-width: 2px; border-radius: 8px; }
+.lane .arrow { width: 30px; height: 34px; }
+.lane-label { font-size: 11px; min-height: 0; }
+.lanes-none { font-size: 15px; padding: 6px; }
+.advice-primary { font-size: 19px; margin-top: 6px; line-height: 1.2; }
+.advice-details { font-size: 15px; }
+.advice-details div + div { display: none; } /* one supporting line is enough while driving */
+.banner { font-size: 16px; padding: 6px 10px; }
+
+.drive-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px); border-radius: 16px 16px 0 0; }
+.trip { flex: 1; min-width: 0; line-height: 1.15; }
+.trip .stat { font-size: 24px; font-weight: 800; }
+.trip-main { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.speed { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; border: 3px solid var(--line); line-height: 1; flex: none; }
+#st-speed { font-size: 19px; font-weight: 800; }
+#st-speed-unit { font-size: 10px; color: var(--muted); }
+#btn-mute { flex: none; min-width: 52px; min-height: 52px; border-radius: 50%; font-size: 20px; }
+.end-btn { flex: none; min-height: 52px; padding: 0 20px; border-radius: 26px; }
+.sim-controls { display: flex; gap: 8px; flex-basis: 100%; }
+.sim-controls[hidden] { display: none !important; }
+.sim-controls > button { flex: 1; min-height: 40px; padding: 6px 10px; font-size: 15px; }
+.float-btn { bottom: calc(env(safe-area-inset-bottom) + 90px); }
+.me svg { width: 46px; height: 46px; }
